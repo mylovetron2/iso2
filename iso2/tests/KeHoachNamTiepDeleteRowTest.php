@@ -20,7 +20,7 @@ final class KeHoachNamTiepDeleteRowTest extends TestCase
         $view = file_get_contents(__DIR__ . '/../views/kehoachbaoduongdinhky/ke_hoach_nam_tiep.php');
 
         self::assertStringContainsString("\$canDelete = (\$_SESSION['username'] ?? '') === 'admin';", $view);
-        self::assertStringContainsString('if ($canDelete):', $view);
+        self::assertStringContainsString('if ($canDelete && (int)($plan[\'id\'] ?? 0) > 0):', $view);
         self::assertStringContainsString('class="delete-plan-row', $view);
         self::assertStringContainsString("post('deleteRow'", $view);
     }

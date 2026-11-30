@@ -74,7 +74,6 @@ require_once __DIR__ . '/../layouts/header.php';
                     <th class="px-2 md:px-4 py-2 border text-left text-xs md:text-sm">Tên VT</th>
                     <th class="px-2 md:px-4 py-2 border text-left text-xs md:text-sm hidden md:table-cell">Số máy</th>
                     <th class="px-2 md:px-4 py-2 border text-left text-xs md:text-sm hidden lg:table-cell">Model</th>
-                    <th class="px-2 md:px-4 py-2 border text-left text-xs md:text-sm hidden lg:table-cell">Năm SX</th>
                     <th class="px-2 md:px-4 py-2 border text-left text-xs md:text-sm hidden lg:table-cell">Họ máy</th>
                     <th class="px-2 md:px-4 py-2 border text-left text-xs md:text-sm">Đơn vị</th>
                     <th class="px-2 md:px-4 py-2 border text-left text-xs md:text-sm hidden xl:table-cell">Lịch sử sửa chữa</th>
@@ -105,7 +104,6 @@ require_once __DIR__ . '/../layouts/header.php';
                     </td>
                     <td class="px-2 md:px-4 py-2 border text-xs md:text-sm hidden md:table-cell"><?php echo htmlspecialchars($item['somay']); ?></td>
                     <td class="px-2 md:px-4 py-2 border text-xs md:text-sm hidden lg:table-cell"><?php echo htmlspecialchars($item['model']); ?></td>
-                    <td class="px-2 md:px-4 py-2 border text-xs md:text-sm hidden lg:table-cell"><?php echo htmlspecialchars((string)($item['nam_sx'] ?? '')); ?></td>
                     <td class="px-2 md:px-4 py-2 border text-xs md:text-sm hidden lg:table-cell"><?php echo htmlspecialchars($item['homay']); ?></td>
                     <td class="px-2 md:px-4 py-2 border text-xs md:text-sm"><?php echo htmlspecialchars($item['madv']); ?></td>
                     <td class="px-2 md:px-4 py-2 border text-xs md:text-sm hidden xl:table-cell">

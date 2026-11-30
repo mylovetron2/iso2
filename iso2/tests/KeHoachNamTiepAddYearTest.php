@@ -40,14 +40,25 @@ final class KeHoachNamTiepAddYearTest extends TestCase
         self::assertStringContainsString("':ngayktsd' => \$ngayKtsd", $controller);
     }
 
-    public function testNewlyAddedPlanIsAddressableAndScrolledIntoView(): void
+    public function testQuarterMarksAreKeptWhenSaving(): void
+    {
+        $controller = (new ReflectionClass(KeHoachBaoDuongNamTiepController::class))->newInstanceWithoutConstructor();
+        $method = new ReflectionMethod(KeHoachBaoDuongNamTiepController::class, 'parseQuarters');
+        $method->setAccessible(true);
+
+        self::assertSame([1 => 'TP', 2 => 'TO', 3 => '', 4 => ''], $method->invoke($controller, [1 => 'TP', 2 => true, 3 => '', 4 => false]));
+        self::assertNull($method->invoke($controller, [1 => '<b>', 2 => '', 3 => '', 4 => '']));
+    }
+
+    public function testNewlyAddedPlanIsInsertedWithoutNavigation(): void
     {
         $view = file_get_contents(__DIR__ . '/../views/kehoachbaoduongdinhky/ke_hoach_nam_tiep.php');
 
         self::assertStringContainsString('id="plan-row-<?php echo (int)$plan[\'id\']; ?>"', $view);
-        self::assertStringContainsString("url.hash = 'plan-row-' + data.plan_id", $view);
-        self::assertStringContainsString("url.searchParams.delete('search')", $view);
-        self::assertStringContainsString("url.searchParams.delete('trangthai')", $view);
-        self::assertStringContainsString("newPlanRow.scrollIntoView({ behavior: 'smooth', block: 'center' })", $view);
+        self::assertStringContainsString("page.getElementById('plan-row-' + data.plan_id)", $view);
+        self::assertStringContainsString('newRow.after(addedRow)', $view);
+        self::assertStringContainsString('bindPlanRow(addedRow)', $view);
+        self::assertStringNotContainsString('scrollIntoView', $view);
+        self::assertStringNotContainsString('window.location.assign', $view);
     }
 }

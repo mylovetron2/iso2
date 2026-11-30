@@ -27,23 +27,14 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
 
         try {
             $rows = $this->buildRows($search);
+            $hoMayOptions = $this->loadHoMayOptions();
         } catch (Exception $e) {
             error_log('Error in KeHoachBaoDuongNamTiepController::index: ' . $e->getMessage());
             http_response_code(500);
             exit('Không tải được dữ liệu kế hoạch. Vui lòng kiểm tra PHP error log.');
         }
 
-        foreach ($rows as &$row) {
-            $row['pending'] = $row['plan'] === null && $row['ref'] !== null
-                && implode('', $this->defaultQuarters($row['ref'])) !== '';
-            $row['quarters'] = [];
-            for ($q = 1; $q <= 4; $q++) {
-                $row['quarters'][$q] = $row['plan'] !== null
-                    ? $this->isQuarterSelected($row['plan'], $q)
-                    : $this->defaultQuarters($row['ref'])[$q] !== '';
-            }
-        }
-        unset($row);
+        $rows = $this->withQuarterMarks($rows);
         $pendingCount = count(array_filter($rows, static fn(array $row): bool => $row['pending']));
 
         if ($trangthai === 'chualap' || $trangthai === 'dalap') {
@@ -65,6 +56,111 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $donViOptions = ['KTKT', 'ĐVLTH', 'CNM', 'RDNGA', 'TV'];
 
         require __DIR__ . '/../views/kehoachbaoduongdinhky/ke_hoach_nam_tiep.php';
+    }
+
+    /**
+     * Bổ sung trạng thái pending, danh sách quý và ký hiệu (TO/TP) cho từng dòng.
+     */
+    private function withQuarterMarks(array $rows): array
+    {
+        foreach ($rows as &$row) {
+            $row['pending'] = $row['plan'] === null && $row['ref'] !== null
+                && implode('', $this->defaultQuarters($row['ref'])) !== '';
+            $row['quarters'] = [];
+            $row['marks'] = [];
+            for ($q = 1; $q <= 4; $q++) {
+                $row['marks'][$q] = $row['plan'] !== null
+                    ? trim((string)($row['plan']['qui_' . $q] ?? ''))
+                    : $this->defaultQuarters($row['ref'])[$q];
+                $row['quarters'][$q] = $row['marks'][$q] !== '';
+            }
+        }
+        unset($row);
+        return $rows;
+    }
+
+    /**
+     * Xuất PDF kế hoạch bảo trì bảo dưỡng máy móc thiết bị năm kế hoạch,
+     * nhóm theo họ máy, chỉ gồm các thiết bị đã chọn ít nhất một quý.
+     */
+    public function exportKeHoachPdf(): void
+    {
+        $nam = self::NAM_KE_HOACH;
+        $search = trim((string)($_GET['search'] ?? ''));
+
+        try {
+            $rows = $this->withQuarterMarks($this->buildRows($search));
+        } catch (Exception $e) {
+            error_log('Error in KeHoachBaoDuongNamTiepController::exportKeHoachPdf: ' . $e->getMessage());
+            http_response_code(500);
+            exit('Không xuất được PDF. Vui lòng kiểm tra PHP error log.');
+        }
+
+        $groups = [];
+        foreach ($rows as $row) {
+            if (!in_array(true, $row['quarters'], true)) {
+                continue;
+            }
+            $source = $row['plan'] ?? $row['ref'];
+            $homay = trim((string)($source['homay'] ?? ''));
+            $key = $homay !== '' ? mb_strtoupper($homay, 'UTF-8') : 'KHÁC';
+            $time = strtotime((string)($source['ngayktsd'] ?? ''));
+            $year = $time ? (int)date('Y', $time) : 0;
+            $groups[$key][] = [
+                'ten' => (string)($source['ten_thietbi'] ?? ''),
+                'serial' => (string)($source['so_serial'] ?? ''),
+                'year' => $year > 1970 ? (string)$year : '',
+                'chinh' => $this->unitLabel((string)($row['plan']['donvi_lam_chinh'] ?? $row['ref']['donvi_lam_chinh'] ?? '')),
+                'phu' => $this->unitLabel((string)($row['plan']['donvi_lam_phu'] ?? $row['ref']['donvi_lam_phu'] ?? '')),
+                'marks' => $row['marks'],
+                'ghi_chu' => (string)($row['plan']['ghi_chu'] ?? $row['ref']['ghi_chu'] ?? ''),
+            ];
+        }
+        uksort($groups, static function (string $a, string $b): int {
+            return ($a === 'KHÁC') <=> ($b === 'KHÁC') ?: strcmp($a, $b);
+        });
+
+        $doiName = $this->teamName();
+        $giamDoc = 'Phạm Hồng Khanh';
+
+        require_once __DIR__ . '/../libs/tcpdf/tcpdf.php';
+        $pdf = new TCPDF('L', 'mm', 'A4', true, 'UTF-8', false);
+        $pdf->SetCreator('ISO System');
+        $pdf->SetAuthor('ISO System');
+        $pdf->SetTitle('Kế hoạch bảo trì bảo dưỡng máy móc thiết bị năm ' . $nam);
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
+        $pdf->SetMargins(12, 15, 12);
+        $pdf->SetAutoPageBreak(true, 12);
+        $pdf->AddPage();
+        $pdf->SetFont('dejavuserif', '', 8);
+
+        ob_start();
+        require __DIR__ . '/../views/kehoachbaoduongdinhky/export_pdf_ke_hoach_nam_tiep.php';
+        $html = ob_get_clean();
+        $pdf->writeHTML($html, true, false, true, false, '');
+
+        $pdf->Output('Ke_hoach_bao_duong_' . $nam . '.pdf', 'I');
+        exit;
+    }
+
+    private function unitLabel(string $value): string
+    {
+        $value = trim($value);
+        $upper = mb_strtoupper($value, 'UTF-8');
+        if (in_array($upper, ['CNM', 'RDNGA', 'XSCTBDVL'], true)) {
+            return 'XSCTBĐVL';
+        }
+        return $upper === 'DVLTH' ? 'ĐVLTH' : $value;
+    }
+
+    private function teamName(): string
+    {
+        $madv = strtoupper($this->getUserMadv());
+        if ($madv === 'KTKT') {
+            return 'Đội Kiểm tra khai thác';
+        }
+        return in_array($madv, ['TH', 'CNC', 'DVLTH'], true) ? 'Đội Địa vật lý tổng hợp' : '';
     }
 
     /**
@@ -254,7 +350,9 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
 
     private function fetchPlans(int $nam, string $search): array
     {
-        $sql = 'SELECT k.*, (SELECT t.ngayktsd FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS ngayktsd
+        $sql = 'SELECT k.*, (SELECT t.ngayktsd FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS ngayktsd,
+                       (SELECT t.homay FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS homay,
+                       (SELECT t.mamay FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS mamay
                 FROM ke_hoach_bao_duong_dinh_ky_iso k WHERE k.nam = :nam';
         $params = [':nam' => $nam];
         $this->applyDonViFilter($sql, $params, 'k');
@@ -267,6 +365,150 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $stmt = $this->db->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private function loadHoMayOptions(?string $unit = null): array
+    {
+        $madv = $unit ?? $this->getUserMadv();
+        if ($madv === '') {
+            return [];
+        }
+        $stmt = $this->db->prepare(
+            "SELECT DISTINCT ten_homay FROM homay_iso
+             WHERE TRIM(donvi) = :madv AND ten_homay IS NOT NULL AND TRIM(ten_homay) <> ''
+             ORDER BY ten_homay"
+        );
+        $stmt->execute([':madv' => $madv]);
+        return $stmt->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    private function findEditableDevice(int $id, bool $lock = false): ?array
+    {
+        $sql = 'SELECT stt, mavt, tenvt, somay, model, homay, madv, ngayktsd, mamay FROM thietbi_iso WHERE stt = :id';
+        $params = [':id' => $id];
+        if (!$this->isAdmin()) {
+            $scope = $this->getMadvScope();
+            if ($scope === []) {
+                return null;
+            }
+            $placeholders = [];
+            foreach ($scope as $i => $unit) {
+                $key = ':unit' . $i;
+                $placeholders[] = $key;
+                $params[$key] = $unit;
+            }
+            $sql .= ' AND TRIM(madv) IN (' . implode(',', $placeholders) . ')';
+        }
+        $stmt = $this->db->prepare($sql . ($lock ? ' FOR UPDATE' : ''));
+        $stmt->execute($params);
+        $device = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $device ?: null;
+    }
+
+    public function getDevice(): void
+    {
+        $input = $this->readJsonInput();
+        $id = filter_var($input['device_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($id === false) {
+            $this->jsonResponse(['success' => false, 'message' => 'Thiết bị không hợp lệ'], 422);
+        }
+        try {
+            $device = $this->findEditableDevice($id);
+            if ($device === null) {
+                $this->jsonResponse(['success' => false, 'message' => 'Không tìm thấy thiết bị hoặc bạn không có quyền'], 404);
+            }
+            $this->jsonResponse([
+                'success' => true, 'device' => $device,
+                'homay_options' => $this->loadHoMayOptions(trim((string)$device['madv'])),
+            ]);
+        } catch (Exception $e) {
+            error_log('Error in getDevice: ' . $e->getMessage());
+            $this->jsonResponse(['success' => false, 'message' => 'Không tải được thông tin thiết bị'], 500);
+        }
+    }
+
+    public function saveDevice(): void
+    {
+        $input = $this->readJsonInput();
+        $id = filter_var($input['device_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($id === false) {
+            $this->jsonResponse(['success' => false, 'message' => 'Thiết bị không hợp lệ'], 422);
+        }
+        try {
+            $this->db->beginTransaction();
+            $device = $this->findEditableDevice($id, true);
+            if ($device === null) {
+                $this->db->rollBack();
+                $this->jsonResponse(['success' => false, 'message' => 'Không tìm thấy thiết bị hoặc bạn không có quyền'], 404);
+            }
+            $updated = $this->updateDeviceDetails($device, $input);
+            require_once __DIR__ . '/../includes/ActivityLogger.php';
+            (new ActivityLogger($this->db))->log('thietbi_iso', 'UPDATE', $id, $device, $updated);
+            $this->db->commit();
+            $this->jsonResponse(['success' => true, 'device' => $updated]);
+        } catch (InvalidArgumentException $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            $this->jsonResponse(['success' => false, 'message' => $e->getMessage()], 422);
+        } catch (Exception $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            error_log('Error in saveDevice: ' . $e->getMessage());
+            $this->jsonResponse(['success' => false, 'message' => 'Không lưu được thiết bị'], 500);
+        }
+    }
+
+    private function updateDeviceDetails(array $device, array $input): array
+    {
+        foreach (['tenvt', 'somay', 'homay', 'mamay', 'nam_sx'] as $field) {
+            if (!isset($input[$field]) || !is_string($input[$field])) {
+                throw new InvalidArgumentException('Dữ liệu thiết bị không hợp lệ');
+            }
+        }
+        $ten = trim($input['tenvt']);
+        $serial = trim($input['somay']);
+        $hoMay = trim($input['homay']);
+        $maMay = trim($input['mamay']);
+        if ($maMay === '') {
+            $maMay = implode('-', array_filter([trim((string)$device['mavt']), trim((string)$device['model']), $serial], static fn($p) => $p !== ''));
+        }
+        if ($ten === '' || mb_strlen($ten) > 255 || mb_strlen($serial) > 100 || mb_strlen($hoMay) > 100 || mb_strlen($maMay) > 255) {
+            throw new InvalidArgumentException('Tên thiết bị không được trống hoặc dữ liệu quá dài');
+        }
+        if ($hoMay !== '' && $hoMay !== (string)$device['homay']
+            && !in_array($hoMay, $this->loadHoMayOptions(trim((string)$device['madv'])), true)) {
+            throw new InvalidArgumentException('Họ máy không thuộc đơn vị của thiết bị');
+        }
+        $ngay = $this->parseManufacturingYear($input['nam_sx']);
+        $currentDate = $device['ngayktsd'];
+        if ($ngay === null || substr((string)$currentDate, 0, 4) === substr($ngay, 0, 4)) {
+            $ngay = $currentDate;
+        }
+        if ($serial !== (string)$device['somay']) {
+            $stmt = $this->db->prepare(
+                'SELECT stt FROM thietbi_iso WHERE mavt = :mavt AND model = :model AND somay = :somay AND stt <> :id'
+            );
+            $stmt->execute([':mavt' => $device['mavt'], ':model' => $device['model'], ':somay' => $serial, ':id' => $device['stt']]);
+            if ($stmt->fetchColumn() !== false) {
+                throw new InvalidArgumentException('Mã vật tư, model và S/N đã thuộc thiết bị khác');
+            }
+        }
+        $sql = 'UPDATE thietbi_iso SET tenvt = :ten, somay = :serial, homay = :homay, mamay = :mamay';
+        $params = [':ten' => $ten, ':serial' => $serial, ':homay' => $hoMay, ':mamay' => $maMay, ':id' => $device['stt']];
+        if ($ngay !== $currentDate) {
+            $sql .= ', ngayktsd = :ngay';
+            $params[':ngay'] = $ngay;
+        }
+        $stmt = $this->db->prepare($sql . ' WHERE stt = :id');
+        $stmt->execute($params);
+        $updated = $this->findEditableDevice((int)$device['stt']);
+        if ($updated === null || $updated['tenvt'] !== $ten || $updated['somay'] !== $serial
+            || $updated['homay'] !== $hoMay || $updated['mamay'] !== $maMay || $updated['ngayktsd'] !== $ngay) {
+            throw new InvalidArgumentException('Dữ liệu thiết bị không lưu được đầy đủ; vui lòng kiểm tra độ dài và năm');
+        }
+        return $updated;
     }
 
     /**
@@ -295,6 +537,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $input = $this->readJsonInput();
         $ten = trim((string)($input['ten_thietbi'] ?? ''));
         $serial = trim((string)($input['so_serial'] ?? ''));
+        $hoMay = trim((string)($input['homay'] ?? ''));
+        $maMay = trim((string)($input['mamay'] ?? ''));
         try {
             $ngayKtsd = $this->parseManufacturingYear($input['nam_sx'] ?? null);
         } catch (InvalidArgumentException $e) {
@@ -308,17 +552,28 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         if ($ten === '') {
             $this->jsonResponse(['success' => false, 'message' => 'Vui lòng nhập tên thiết bị'], 422);
         }
-        if (mb_strlen($ten) > 255 || mb_strlen($serial) > 100 || mb_strlen($chinh) > 50 || mb_strlen($phu) > 50
+        if (mb_strlen($ten) > 255 || mb_strlen($serial) > 100 || mb_strlen($hoMay) > 100 || mb_strlen($maMay) > 255
+            || mb_strlen($chinh) > 50 || mb_strlen($phu) > 50
             || mb_strlen($ghiChu) > self::GHI_CHU_MAX) {
             $this->jsonResponse(['success' => false, 'message' => 'Dữ liệu nhập quá dài'], 422);
         }
 
         try {
+            if ($hoMay !== '' && !in_array($hoMay, $this->loadHoMayOptions(), true)) {
+                $this->jsonResponse(['success' => false, 'message' => 'Họ máy không thuộc đơn vị của tài khoản'], 422);
+            }
             $thietbiId = $this->findThietbiId($ten, $serial);
             $deviceExistsElsewhere = $thietbiId === null && !$this->isAdmin()
                 && $this->findThietbiId($ten, $serial, false) !== null;
             if ($deviceExistsElsewhere) {
                 $this->jsonResponse(['success' => false, 'message' => 'Thiết bị trùng tên + S/N đã thuộc đơn vị khác'], 409);
+            }
+            if ($thietbiId !== null && ($hoMay !== '' || $maMay !== '')) {
+                $stmt = $this->db->prepare('SELECT madv FROM thietbi_iso WHERE stt = :stt');
+                $stmt->execute([':stt' => $thietbiId]);
+                if (trim((string)$stmt->fetchColumn()) !== $this->getUserMadv()) {
+                    $this->jsonResponse(['success' => false, 'message' => 'Không thể sửa họ máy hoặc mã máy của thiết bị thuộc đơn vị khác'], 422);
+                }
             }
 
             $candidateKeys = $this->planKeys(['thietbi_id' => $thietbiId, 'ten_thietbi' => $ten, 'so_serial' => $serial]);
@@ -340,15 +595,21 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
                     'message' => 'Không thể lưu Năm SX vì thiết bị chưa có trong danh mục thiết bị',
                 ], 422);
             }
-
             $deviceCreated = false;
             $this->db->beginTransaction();
             if ($thietbiId === null && $madv !== '') {
-                $thietbiId = $this->createDevice($ten, $serial, $madv, $ngayKtsd ?? '1970-01-01');
+                $thietbiId = $this->createDevice($ten, $serial, $madv, $ngayKtsd ?? '1970-01-01', $hoMay, $maMay);
                 $deviceCreated = true;
             } elseif ($thietbiId !== null && $ngayKtsd !== null) {
                 $stmt = $this->db->prepare('UPDATE thietbi_iso SET ngayktsd = :ngayktsd WHERE stt = :stt');
                 $stmt->execute([':ngayktsd' => $ngayKtsd, ':stt' => $thietbiId]);
+            }
+            if (!$deviceCreated && $thietbiId !== null && $hoMay !== '') {
+                $stmt = $this->db->prepare('UPDATE thietbi_iso SET homay = :homay WHERE stt = :stt');
+                $stmt->execute([':homay' => $hoMay, ':stt' => $thietbiId]);
+            }
+            if (!$deviceCreated && $thietbiId !== null && $maMay !== '') {
+                $this->updateMachineCode($thietbiId, $maMay);
             }
             $newId = $this->insertPlan([
                 'thietbi_id' => $thietbiId, 'ten_thietbi' => $ten, 'so_serial' => $serial, 'nhomsc' => '',
@@ -359,9 +620,14 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             logBaoDuongActivity($this->db, 'INSERT', $newId, null, [
                 'operation' => 'plan_next_year_add_row', 'nam' => self::NAM_KE_HOACH,
                 'ten_thietbi' => $ten, 'so_serial' => $serial, 'thietbi_id' => $thietbiId,
-                'device_created' => $deviceCreated, 'ngayktsd' => $ngayKtsd,
+                'device_created' => $deviceCreated, 'ngayktsd' => $ngayKtsd, 'homay' => $hoMay, 'mamay' => $maMay,
             ]);
             $this->jsonResponse(['success' => true, 'plan_id' => $newId, 'device_created' => $deviceCreated]);
+        } catch (InvalidArgumentException $e) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            $this->jsonResponse(['success' => false, 'message' => $e->getMessage()], 422);
         } catch (Exception $e) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
@@ -437,7 +703,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
      * Tạo thiết bị mới trong thietbi_iso (cùng cách các script import kế hoạch): mavt lấy theo tên,
      * thêm hậu tố nếu trùng khóa (mavt, somay, model).
      */
-    private function createDevice(string $ten, string $serial, string $madv, string $ngayKtsd): int
+    private function createDevice(string $ten, string $serial, string $madv, string $ngayKtsd, string $hoMay, string $maMay = ''): int
     {
         $lengths = [];
         foreach (['mavt', 'tenvt', 'somay', 'mamay'] as $column) {
@@ -463,17 +729,33 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             $mavt = $fit($ten, max(1, ($lengths['mavt'] ?: 255) - strlen($suffix))) . $suffix;
         }
 
+        if ($maMay !== '' && $lengths['mamay'] > 0 && mb_strlen($maMay) > $lengths['mamay']) {
+            throw new InvalidArgumentException('Mã máy tối đa ' . $lengths['mamay'] . ' ký tự');
+        }
+
         $stmt = $this->db->prepare(
             'INSERT INTO thietbi_iso (mavt, tenvt, somay, model, homay, dienap, thongtincb, loaidau, mucdau, madv, bdtime, ngayktsd, tlkt, hosomay, mamay)
              VALUES (:mavt, :tenvt, :somay, :model, :homay, :dienap, :thongtincb, :loaidau, :mucdau, :madv, :bdtime, :ngayktsd, :tlkt, :hosomay, :mamay)'
         );
         $stmt->execute([
             ':mavt' => $mavt, ':tenvt' => $tenvt, ':somay' => $somay, ':model' => '',
-            ':homay' => '', ':dienap' => '', ':thongtincb' => '', ':loaidau' => '', ':mucdau' => '',
+            ':homay' => $hoMay, ':dienap' => '', ':thongtincb' => '', ':loaidau' => '', ':mucdau' => '',
             ':madv' => $madv, ':bdtime' => 0, ':ngayktsd' => $ngayKtsd, ':tlkt' => '', ':hosomay' => '',
-            ':mamay' => $fit(implode('-', array_filter([$mavt, $somay], static fn($p) => $p !== '')), $lengths['mamay']),
+            ':mamay' => $maMay !== '' ? $maMay
+                : $fit(implode('-', array_filter([$mavt, $somay], static fn($p) => $p !== '')), $lengths['mamay']),
         ]);
         return (int)$this->db->lastInsertId();
+    }
+
+    private function updateMachineCode(int $deviceId, string $maMay): void
+    {
+        $stmt = $this->db->prepare('UPDATE thietbi_iso SET mamay = :mamay WHERE stt = :stt');
+        $stmt->execute([':mamay' => $maMay, ':stt' => $deviceId]);
+        $stmt = $this->db->prepare('SELECT mamay FROM thietbi_iso WHERE stt = :stt');
+        $stmt->execute([':stt' => $deviceId]);
+        if ((string)$stmt->fetchColumn() !== $maMay) {
+            throw new InvalidArgumentException('Mã máy quá dài hoặc không lưu được đầy đủ');
+        }
     }
 
     private function parseManufacturingYear(mixed $value): ?string
@@ -577,7 +859,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     }
 
     /**
-     * Chuyển trạng thái 4 quý từ client thành [1..4 => 'TO'|''].
+     * Chuyển trạng thái 4 quý từ client thành [1..4 => ký hiệu|''].
+     * Giá trị chuỗi (TO, TP...) được giữ nguyên; true được hiểu là 'TO'.
      */
     private function parseQuarters(mixed $raw): ?array
     {
@@ -586,7 +869,16 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
         $quarters = [];
         for ($q = 1; $q <= 4; $q++) {
-            $quarters[$q] = !empty($raw[$q]) || !empty($raw[(string)$q]) ? self::PLAN_MARK : '';
+            $value = $raw[$q] ?? $raw[(string)$q] ?? false;
+            if (is_string($value) && trim($value) !== '') {
+                $value = trim($value);
+                if (!preg_match('/^[\p{L}\p{N}._+\/-]{1,10}$/u', $value)) {
+                    return null;
+                }
+                $quarters[$q] = $value;
+            } else {
+                $quarters[$q] = $value === true || $value === 1 || $value === '1' ? self::PLAN_MARK : '';
+            }
         }
         return $quarters;
     }

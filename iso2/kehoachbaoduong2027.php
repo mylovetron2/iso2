@@ -35,6 +35,14 @@ switch ($action) {
         $controller->index();
         break;
 
+    case 'exportPdf':
+        if (!hasPermission('kehoachbaoduong.view')) {
+            http_response_code(403);
+            exit('Bạn không có quyền xem kế hoạch bảo dưỡng.');
+        }
+        $controller->exportKeHoachPdf();
+        break;
+
     case 'addRow':
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             http_response_code(405);
@@ -55,6 +63,18 @@ switch ($action) {
             denyJson('Chỉ tài khoản admin mới có quyền xóa kế hoạch');
         }
         $controller->deleteRow();
+        break;
+
+    case 'getDevice':
+    case 'saveDevice':
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            http_response_code(405);
+            exit;
+        }
+        if (!hasPermission('kehoachbaoduong.edit') && !hasPermission('thietbi.edit') && !hasAdminAccount()) {
+            denyJson('Bạn không có quyền sửa thiết bị');
+        }
+        $controller->{$action}();
         break;
 
     case 'saveQuarter':

@@ -27,6 +27,13 @@ if (!function_exists('hasRole')) {
     }
 }
 
+if (!function_exists('hasAdminAccount')) {
+    // Admin theo role_user (hasRole) hoặc theo cột users.role lưu trong session khi đăng nhập
+    function hasAdminAccount(): bool {
+        return strtolower(trim((string)($_SESSION['role'] ?? ''))) === ROLE_ADMIN || hasRole(ROLE_ADMIN);
+    }
+}
+
 if (!function_exists('requirePermission')) {
     function requirePermission(string $permission): void {
         if (!hasPermission($permission)) {

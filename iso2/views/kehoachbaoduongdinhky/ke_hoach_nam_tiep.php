@@ -7,7 +7,9 @@ require_once __DIR__ . '/../layouts/header.php';
 
 $canEdit = hasPermission('kehoachbaoduong.edit');
 $canAdd = $canEdit || hasPermission('kehoachbaoduong.create');
+$canEditDevice = $canEdit || hasPermission('thietbi.edit') || hasAdminAccount();
 $canDelete = ($_SESSION['username'] ?? '') === 'admin';
+$showActions = $canEditDevice || $canDelete;
 $quarterColors = [1 => '#16a34a', 2 => '#ca8a04', 3 => '#ea580c', 4 => '#dc2626'];
 $formatDate = static function ($date): string {
     $date = trim((string)$date);
@@ -40,7 +42,10 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
 
 <style>
     #plan-table td, #plan-table th { white-space: nowrap; }
-    #plan-table td.name-cell { white-space: normal; overflow-wrap: anywhere; min-width: 240px; max-width: 300px; }
+    #plan-table td.name-cell { white-space: normal; overflow-wrap: anywhere; min-width: 160px; max-width: 200px; }
+    #plan-table th.mamay-col, #plan-table td.device-mamay { white-space: normal; overflow-wrap: anywhere; min-width: 80px; max-width: 140px; }
+    #plan-table th.sn-col, #plan-table td.sn-cell { white-space: normal; overflow-wrap: anywhere; width: 70px; min-width: 70px; max-width: 70px; }
+    #plan-table th.homay-col, #plan-table td.device-homay { white-space: normal; overflow-wrap: anywhere; width: 150px; min-width: 150px; max-width: 150px; }
     #plan-table th.q-col, #plan-table td.q-cell { width: 110px; min-width: 110px; text-align: center; padding: 4px; }
     .q-wrap { display: flex; align-items: center; gap: 4px; justify-content: center; }
     .ref-mark { width: 22px; text-align: center; flex: none; font-size: 0.9rem; }
@@ -50,11 +55,9 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
     }
     .q-btn:disabled { cursor: default; opacity: 0.6; }
     .q-btn:not(:disabled):hover { border-color: #6b7280; color: #374151; }
-    .q-btn.active { border-style: solid; color: #fff; }
-    .q-btn.q1.active { background: #16a34a; border-color: #16a34a; }
-    .q-btn.q2.active { background: #ca8a04; border-color: #ca8a04; }
-    .q-btn.q3.active { background: #ea580c; border-color: #ea580c; }
-    .q-btn.q4.active { background: #dc2626; border-color: #dc2626; }
+    .q-btn.active { border-style: solid; color: #fff; background: #6b7280; border-color: #6b7280; }
+    .q-btn.active[data-mark="TO"] { background: #eab308; border-color: #eab308; color: #1f2937; }
+    .q-btn.active[data-mark="TP"] { background: #ea580c; border-color: #ea580c; color: #fff; }
     #plan-table tr.saving { opacity: 0.6; }
     #plan-table tr.pending .q-btn.active { border-style: dashed; opacity: 0.75; }
     #plan-table tr.just-added { background-color: #d1fae5; }
@@ -100,7 +103,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
     <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-4">
         <div class="bg-blue-50 border border-blue-200 rounded-lg p-3">
             <p class="text-sm text-blue-600 font-medium">Tổng thiết bị</p>
-            <p class="text-2xl font-bold text-blue-800"><?php echo number_format($total); ?></p>
+            <p id="total-devices" class="text-2xl font-bold text-blue-800"><?php echo number_format($total); ?></p>
         </div>
         <?php foreach ($quarterColors as $q => $color): ?>
         <div class="rounded-lg p-3 border" style="border-color:<?php echo $color; ?>;background:<?php echo $color; ?>15">
@@ -112,7 +115,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
 
     <div class="mb-4 text-sm text-gray-600 flex flex-wrap items-center gap-4">
         <span><i class="fas fa-check text-blue-600"></i> Đã hoàn thành năm <?php echo (int)$namThamKhao; ?></span>
-        <span>Bấm vào ô Q1–Q4 để chọn quý kế hoạch <?php echo (int)$namKeHoach; ?> (chọn được nhiều quý, mỗi quý một màu).</span>
+        <span>Bấm vào ô Q1–Q4 để chọn quý kế hoạch <?php echo (int)$namKeHoach; ?>: bấm lần 1 chọn TO (vàng), lần 2 chọn TP (cam), lần 3 bỏ chọn.</span>
         <span>Quý đã có tích năm <?php echo (int)$namThamKhao; ?> được chọn sẵn (viền nét đứt = chưa lưu).</span>
         <?php if ($canEdit && $pendingCount > 0): ?>
             <button type="button" id="apply-defaults" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1 rounded text-sm">
@@ -124,18 +127,28 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 <i class="fas fa-plus mr-1"></i> Thêm dòng
             </button>
         <?php endif; ?>
+        <a href="kehoachbaoduong2027.php?action=exportPdf&search=<?php echo urlencode($search); ?>" target="_blank" rel="noopener"
+           class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm">
+            <i class="fas fa-file-pdf mr-1"></i> In PDF
+        </a>
         <?php if (!$canEdit): ?>
             <span class="text-red-600 font-semibold">Bạn chỉ có quyền xem.</span>
         <?php endif; ?>
     </div>
+    <p id="add-row-status" role="status" class="mb-2 text-sm text-gray-700"></p>
 
     <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="overflow-x-auto">
             <table id="plan-table" class="w-full divide-y divide-gray-200" style="width:max-content;">
                 <thead class="bg-gray-50">
                     <tr class="text-xs font-medium text-gray-500 uppercase">
+                        <?php if ($showActions): ?>
+                            <th class="px-2 py-2 text-center border-r border-gray-300">Thao tác</th>
+                        <?php endif; ?>
                         <th class="px-2 py-2 text-left">Tên thiết bị</th>
-                        <th class="px-2 py-2 text-left">Số S/N</th>
+                        <th class="mamay-col px-2 py-2 text-left border-l border-gray-300">Mã máy</th>
+                        <th class="sn-col px-2 py-2 text-left border-l border-gray-300">Số S/N</th>
+                        <th class="homay-col px-2 py-2 text-left border-l border-gray-300">Họ máy</th>
                         <th class="px-2 py-2 text-left border-l border-gray-300">Năm SX</th>
                         <?php foreach ($quarterColors as $q => $color): ?>
                             <th class="q-col border-l border-gray-300">Q<?php echo $q; ?></th>
@@ -144,19 +157,30 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                         <th class="px-2 py-2 text-left border-l border-gray-300" style="min-width:110px">ĐV Chính</th>
                         <th class="px-2 py-2 text-left border-l border-gray-300" style="min-width:110px">ĐV Phụ</th>
                         <th class="px-2 py-2 text-left border-l border-gray-300" style="min-width:200px">Ghi chú</th>
-                        <?php if ($canDelete): ?>
-                            <th class="px-2 py-2 text-center border-l border-gray-300">Thao tác</th>
-                        <?php endif; ?>
                     </tr>
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-200">
                 <?php if ($canAdd): ?>
                     <tr id="new-row" class="bg-emerald-50" style="display:none">
+                        <?php if ($showActions): ?>
+                            <td class="border-r border-gray-300"></td>
+                        <?php endif; ?>
                         <td class="px-2 py-1">
-                            <input type="text" id="new-name" maxlength="255" placeholder="Tên thiết bị *" class="w-full border border-gray-300 rounded px-2 py-1 text-sm" style="min-width:240px">
+                            <input type="text" id="new-name" maxlength="255" placeholder="Tên thiết bị *" class="w-full border border-gray-300 rounded px-2 py-1 text-sm" style="min-width:160px">
                         </td>
-                        <td class="px-2 py-1">
-                            <input type="text" id="new-serial" maxlength="100" placeholder="Số S/N" class="w-full border border-gray-300 rounded px-2 py-1 text-sm" style="min-width:120px">
+                        <td class="px-2 py-1 border-l border-gray-300">
+                            <input type="text" id="new-mamay" maxlength="255" placeholder="Mã máy (tự tạo nếu để trống)" title="Để trống để tạo tự động từ mã vật tư và S/N" class="w-full border border-gray-300 rounded px-2 py-1 text-sm" style="min-width:110px">
+                        </td>
+                        <td class="px-2 py-1 border-l border-gray-300">
+                            <input type="text" id="new-serial" maxlength="100" placeholder="Số S/N" class="w-full border border-gray-300 rounded px-2 py-1 text-sm" style="min-width:70px">
+                        </td>
+                        <td class="px-2 py-1 border-l border-gray-300">
+                            <select id="new-homay" aria-label="Họ máy" title="Nếu thiết bị đã tồn tại, lựa chọn này sẽ cập nhật họ máy của thiết bị" class="w-full border border-gray-300 rounded px-2 py-1 text-sm">
+                                <option value="">-- Chọn họ máy --</option>
+                                <?php foreach ($hoMayOptions as $hoMayOption): ?>
+                                    <option value="<?php echo htmlspecialchars($hoMayOption, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($hoMayOption, ENT_QUOTES, 'UTF-8'); ?></option>
+                                <?php endforeach; ?>
+                            </select>
                         </td>
                         <td class="px-2 py-1 border-l border-gray-300">
                             <input type="number" id="new-year" min="1000" max="9999" step="1"
@@ -180,37 +204,59 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                         <td class="px-2 py-1 border-l border-gray-300">
                             <input type="text" id="new-note" maxlength="255" placeholder="Ghi chú" class="w-full border border-gray-300 rounded px-2 py-1 text-sm">
                         </td>
-                        <?php if ($canDelete): ?>
-                            <td class="border-l border-gray-300"></td>
-                        <?php endif; ?>
                     </tr>
                 <?php endif; ?>
                 <?php if (empty($rows)): ?>
-                    <tr><td colspan="<?php echo $canDelete ? 12 : 11; ?>" class="px-4 py-8 text-center text-gray-500">Không có thiết bị nào.</td></tr>
+                    <tr id="empty-plan-row"><td colspan="<?php echo $showActions ? 14 : 13; ?>" class="px-4 py-8 text-center text-gray-500">Không có thiết bị nào.</td></tr>
                 <?php endif; ?>
                 <?php foreach ($rows as $row):
                     $ref = $row['ref'];
                     $plan = $row['plan'];
                     $source = $plan ?? $ref;
+                    $deviceId = (int)($source['thietbi_id'] ?? 0);
                     $donViChinh = (string)($plan['donvi_lam_chinh'] ?? $ref['donvi_lam_chinh'] ?? '');
                     $donViPhu = (string)($plan['donvi_lam_phu'] ?? $ref['donvi_lam_phu'] ?? '');
                     $ghiChu = (string)($plan['ghi_chu'] ?? $ref['ghi_chu'] ?? '');
                     ?>
                     <tr<?php if ((int)($plan['id'] ?? 0) > 0): ?> id="plan-row-<?php echo (int)$plan['id']; ?>"<?php endif; ?>
                         class="plan-row hover:bg-gray-50<?php echo $row['pending'] ? ' pending' : ''; ?>"
+                        data-device-id="<?php echo $deviceId; ?>"
                         data-ref-id="<?php echo (int)($ref['id'] ?? 0); ?>"
                         data-plan-id="<?php echo (int)($plan['id'] ?? 0); ?>">
+                        <?php if ($showActions): ?>
+                            <td class="px-2 py-1 text-center border-r border-gray-300" style="white-space:nowrap">
+                                <?php if ($canEditDevice): ?>
+                                    <button type="button" class="edit-device text-indigo-600 hover:text-indigo-800 mr-2 disabled:text-gray-400 disabled:cursor-not-allowed"
+                                            title="<?php echo $deviceId > 0 ? 'Sửa thiết bị' : 'Dòng kế hoạch chưa liên kết với thiết bị'; ?>"
+                                            aria-label="<?php echo $deviceId > 0 ? 'Sửa thiết bị' : 'Không thể sửa: dòng kế hoạch chưa liên kết với thiết bị'; ?>"
+                                            <?php echo $deviceId > 0 ? '' : 'disabled'; ?>>
+                                        <i class="fas fa-edit" aria-hidden="true"></i> Sửa
+                                    </button>
+                                <?php endif; ?>
+                                <?php if ($canDelete && (int)($plan['id'] ?? 0) > 0): ?>
+                                    <button type="button" class="delete-plan-row text-red-600 hover:text-red-800"
+                                            data-plan-id="<?php echo (int)$plan['id']; ?>"
+                                            title="Xóa kế hoạch năm <?php echo (int)$namKeHoach; ?>"
+                                            aria-label="Xóa kế hoạch năm <?php echo (int)$namKeHoach; ?>">
+                                        <i class="fas fa-trash" aria-hidden="true"></i>
+                                    </button>
+                                <?php endif; ?>
+                            </td>
+                        <?php endif; ?>
                         <td class="name-cell px-2 py-1 text-sm font-medium text-gray-900">
                             <?php echo htmlspecialchars((string)$source['ten_thietbi']); ?>
                             <?php if ($ref === null): ?>
                                 <span class="ml-1 text-xs text-gray-500">(không có trong KH <?php echo (int)$namThamKhao; ?>)</span>
                             <?php endif; ?>
                         </td>
-                        <td class="px-2 py-1 text-sm font-mono text-blue-700"><?php echo htmlspecialchars((string)($source['so_serial'] ?? '')); ?></td>
-                        <td class="px-2 py-1 text-sm text-gray-700 text-center border-l border-gray-300"><?php echo $formatYear($source['ngayktsd'] ?? ''); ?></td>
+                        <td class="device-mamay px-2 py-1 text-sm font-mono text-gray-700 border-l border-gray-300"><?php echo htmlspecialchars((string)($source['mamay'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
+                        <td class="sn-cell px-2 py-1 text-sm font-mono text-blue-700 border-l border-gray-300"><?php echo htmlspecialchars((string)($source['so_serial'] ?? '')); ?></td>
+                        <td class="device-homay px-2 py-1 text-sm text-gray-700 border-l border-gray-300"><?php echo htmlspecialchars((string)($plan['homay'] ?? $ref['homay'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
+                        <td class="device-year px-2 py-1 text-sm text-gray-700 text-center border-l border-gray-300"><?php echo $formatYear($source['ngayktsd'] ?? ''); ?></td>
                         <?php foreach ($quarterColors as $q => $color):
                             $refDone = $ref !== null && !empty($ref['qui_' . $q . '_hoantat']);
                             $active = $row['quarters'][$q];
+                            $mark = (string)($row['marks'][$q] ?? ($active ? 'TO' : ''));
                             ?>
                             <td class="q-cell border-l border-gray-300">
                                 <div class="q-wrap">
@@ -220,8 +266,9 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                                         <?php endif; ?>
                                     </span>
                                     <button type="button" class="q-btn q<?php echo $q; ?><?php echo $active ? ' active' : ''; ?>"
-                                            data-q="<?php echo $q; ?>" aria-pressed="<?php echo $active ? 'true' : 'false'; ?>"
-                                            <?php echo $canEdit ? '' : 'disabled'; ?>>Q<?php echo $q; ?></button>
+                                            data-q="<?php echo $q; ?>" data-mark="<?php echo htmlspecialchars($mark, ENT_QUOTES, 'UTF-8'); ?>"
+                                            aria-pressed="<?php echo $active ? 'true' : 'false'; ?>"
+                                            <?php echo $canEdit ? '' : 'disabled'; ?>><?php echo htmlspecialchars($mark !== '' ? $mark : 'Q' . $q, ENT_QUOTES, 'UTF-8'); ?></button>
                                 </div>
                             </td>
                         <?php endforeach; ?>
@@ -239,18 +286,6 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                                    class="note-input w-full border border-gray-300 rounded px-2 py-1 text-sm" style="min-width:200px"
                                    <?php echo $canEdit ? '' : 'disabled'; ?>>
                         </td>
-                        <?php if ($canDelete): ?>
-                            <td class="px-2 py-1 text-center border-l border-gray-300">
-                                <?php if ((int)($plan['id'] ?? 0) > 0): ?>
-                                    <button type="button" class="delete-plan-row text-red-600 hover:text-red-800"
-                                            data-plan-id="<?php echo (int)$plan['id']; ?>"
-                                            title="Xóa kế hoạch năm <?php echo (int)$namKeHoach; ?>"
-                                            aria-label="Xóa kế hoạch năm <?php echo (int)$namKeHoach; ?>">
-                                        <i class="fas fa-trash" aria-hidden="true"></i>
-                                    </button>
-                                <?php endif; ?>
-                            </td>
-                        <?php endif; ?>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>
@@ -259,38 +294,41 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
     </div>
 </div>
 
+<?php if ($canEditDevice): ?>
+<dialog id="edit-device-dialog" class="rounded-lg shadow-lg p-6 max-w-lg w-full">
+    <form id="edit-device-form" class="space-y-3">
+        <h2 class="text-lg font-semibold">Sửa thông tin thiết bị</h2>
+        <p class="text-sm text-gray-600">Chỉ sửa danh mục thiết bị; tên và S/N đã lưu trong kế hoạch không thay đổi. Thay đổi S/N có thể ảnh hưởng liên kết hồ sơ thiết bị.</p>
+        <label class="block">Tên thiết bị
+            <input id="edit-device-name" required maxlength="255" class="w-full border rounded px-2 py-1">
+        </label>
+        <label class="block">Số S/N
+            <input id="edit-device-serial" maxlength="100" class="w-full border rounded px-2 py-1">
+        </label>
+        <label class="block">Mã máy (để trống để tự tạo từ mã vật tư, model và S/N)
+            <input id="edit-device-mamay" maxlength="255" class="w-full border rounded px-2 py-1">
+        </label>
+        <label class="block">Họ máy
+            <select id="edit-device-homay" class="w-full border rounded px-2 py-1"></select>
+        </label>
+        <label class="block">Năm SX (lưu vào ngày sử dụng)
+            <input id="edit-device-year" type="number" min="1000" max="9999" step="1" class="w-full border rounded px-2 py-1">
+        </label>
+        <p class="text-sm text-gray-600">Để trống năm để giữ nguyên ngày sử dụng; đổi năm sẽ đặt ngày 01/01 của năm đó.</p>
+        <p id="edit-device-error" role="alert" class="text-sm text-red-700"></p>
+        <div class="flex gap-2">
+            <button type="submit" class="bg-indigo-600 text-white px-3 py-1 rounded">Lưu</button>
+            <button type="button" id="edit-device-cancel" class="bg-gray-400 text-white px-3 py-1 rounded">Hủy</button>
+        </div>
+    </form>
+</dialog>
+<?php endif; ?>
+
 <script>
 (function () {
     const csrfToken = <?php echo json_encode($csrfToken); ?>;
     const endpoint = 'kehoachbaoduong2027.php?action=';
     const canEdit = <?php echo $canEdit ? 'true' : 'false'; ?>;
-    const newPlanRowId = window.location.hash.slice(1);
-    if (newPlanRowId.startsWith('plan-row-')) {
-        const newPlanRow = document.getElementById(newPlanRowId);
-        if (newPlanRow) {
-            requestAnimationFrame(() => newPlanRow.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-            newPlanRow.classList.add('just-added');
-            window.setTimeout(() => newPlanRow.classList.remove('just-added'), 4000);
-            window.history.replaceState(null, '', window.location.pathname + window.location.search);
-        }
-    }
-
-    document.querySelectorAll('.delete-plan-row').forEach(button => {
-        button.addEventListener('click', async () => {
-            if (!confirm('Xóa dòng kế hoạch năm <?php echo (int)$namKeHoach; ?> này? Dữ liệu tham khảo năm <?php echo (int)$namThamKhao; ?> sẽ được giữ lại.')) {
-                return;
-            }
-            button.disabled = true;
-            try {
-                await post('deleteRow', { plan_id: parseInt(button.dataset.planId, 10) });
-                window.location.reload();
-            } catch (error) {
-                button.disabled = false;
-                alert(error.message);
-            }
-        });
-    });
-
     function updateTotals() {
         for (let q = 1; q <= 4; q++) {
             document.getElementById('total-q' + q).textContent =
@@ -320,11 +358,29 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
         return { ref_id: parseInt(row.dataset.refId, 10) || 0, plan_id: parseInt(row.dataset.planId, 10) || 0 };
     }
 
+    function setQuarterButton(button, mark) {
+        button.dataset.mark = mark;
+        button.textContent = mark || 'Q' + button.dataset.q;
+        button.classList.toggle('active', mark !== '');
+        button.setAttribute('aria-pressed', mark !== '' ? 'true' : 'false');
+    }
+
+    const QUARTER_CYCLE = { '': 'TO', 'TO': 'TP', 'TP': '' };
+
+    function nextQuarterMark(button) {
+        const current = button.classList.contains('active') ? (button.dataset.mark || 'TO') : '';
+        return QUARTER_CYCLE[current] ?? '';
+    }
+
     function rowQuarters(row, override) {
         const quarters = {};
         row.querySelectorAll('.q-btn').forEach(btn => {
             const q = parseInt(btn.dataset.q, 10);
-            quarters[q] = override && override.q === q ? override.selected : btn.classList.contains('active');
+            if (override && override.q === q) {
+                quarters[q] = override.mark;
+            } else {
+                quarters[q] = btn.classList.contains('active') ? (btn.dataset.mark || 'TO') : '';
+            }
         });
         return quarters;
     }
@@ -345,18 +401,61 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
         if (button && count === 0) { button.remove(); }
     }
 
-    document.querySelectorAll('.plan-row .q-btn').forEach(button => {
+    function bindPlanRow(row) {
+    row.querySelectorAll('.edit-device').forEach(button => {
+        button.addEventListener('click', async () => {
+            button.disabled = true;
+            try {
+                const data = await post('getDevice', { device_id: Number(row.dataset.deviceId) });
+                const device = data.device;
+                editDeviceForm.dataset.deviceId = device.stt;
+                document.getElementById('edit-device-name').value = device.tenvt || '';
+                document.getElementById('edit-device-serial').value = device.somay || '';
+                document.getElementById('edit-device-mamay').value = device.mamay || '';
+                const select = document.getElementById('edit-device-homay');
+                select.replaceChildren(new Option('-- Chọn họ máy --', ''));
+                const options = data.homay_options.slice();
+                if (device.homay && !options.includes(device.homay)) { options.push(device.homay); }
+                options.forEach(value => select.add(new Option(value, value)));
+                select.value = device.homay || '';
+                const year = String(device.ngayktsd || '').slice(0, 4);
+                document.getElementById('edit-device-year').value = /^\d{4}$/.test(year) && year !== '0000' ? year : '';
+                document.getElementById('edit-device-error').textContent = '';
+                editDeviceDialog.showModal();
+            } catch (error) {
+                alert(error.message);
+            } finally {
+                button.disabled = false;
+            }
+        });
+    });
+    row.querySelectorAll('.delete-plan-row').forEach(button => {
+        button.addEventListener('click', async () => {
+            if (!confirm('Xóa dòng kế hoạch năm <?php echo (int)$namKeHoach; ?> này? Dữ liệu tham khảo năm <?php echo (int)$namThamKhao; ?> sẽ được giữ lại.')) {
+                return;
+            }
+            button.disabled = true;
+            try {
+                await post('deleteRow', { plan_id: parseInt(button.dataset.planId, 10) });
+                window.location.reload();
+            } catch (error) {
+                button.disabled = false;
+                alert(error.message);
+            }
+        });
+    });
+
+    row.querySelectorAll('.q-btn').forEach(button => {
         button.addEventListener('click', async () => {
             const row = button.closest('.plan-row');
-            const selected = !button.classList.contains('active');
+            const mark = nextQuarterMark(button);
             setRowBusy(row, true);
             try {
                 const data = await post('saveQuarter', Object.assign(rowIds(row), {
-                    quarters: rowQuarters(row, { q: parseInt(button.dataset.q, 10), selected })
+                    quarters: rowQuarters(row, { q: parseInt(button.dataset.q, 10), mark })
                 }));
                 markSaved(row, data);
-                button.classList.toggle('active', selected);
-                button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+                setQuarterButton(button, mark);
                 updateTotals();
             } catch (error) {
                 alert(error.message);
@@ -366,7 +465,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
         });
     });
 
-    document.querySelectorAll('.plan-row .unit-select').forEach(select => {
+    row.querySelectorAll('.unit-select').forEach(select => {
         let previous = select.value;
         select.addEventListener('change', async () => {
             const row = select.closest('.plan-row');
@@ -388,7 +487,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
         });
     });
 
-    document.querySelectorAll('.plan-row .note-input').forEach(input => {
+    row.querySelectorAll('.note-input').forEach(input => {
         let saved = input.value;
         input.addEventListener('change', async () => {
             const row = input.closest('.plan-row');
@@ -409,6 +508,48 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
             }
         });
     });
+    }
+
+    const editDeviceDialog = document.getElementById('edit-device-dialog');
+    const editDeviceForm = document.getElementById('edit-device-form');
+    if (editDeviceForm) {
+        editDeviceDialog.addEventListener('cancel', event => {
+            if (editDeviceForm.querySelector('button[type="submit"]').disabled) { event.preventDefault(); }
+        });
+        document.getElementById('edit-device-cancel').addEventListener('click', () => editDeviceDialog.close());
+        editDeviceForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            const errorMessage = document.getElementById('edit-device-error');
+            editDeviceForm.querySelectorAll('input, select, button').forEach(el => { el.disabled = true; });
+            errorMessage.textContent = '';
+            try {
+                const data = await post('saveDevice', {
+                    device_id: Number(editDeviceForm.dataset.deviceId),
+                    tenvt: document.getElementById('edit-device-name').value.trim(),
+                    somay: document.getElementById('edit-device-serial').value.trim(),
+                    mamay: document.getElementById('edit-device-mamay').value.trim(),
+                    homay: document.getElementById('edit-device-homay').value,
+                    nam_sx: document.getElementById('edit-device-year').value.trim()
+                });
+                const device = data.device;
+                document.querySelectorAll('.plan-row').forEach(row => {
+                    if (Number(row.dataset.deviceId) !== Number(device.stt)) { return; }
+                    row.querySelector('.device-homay').textContent = device.homay || '';
+                    row.querySelector('.device-mamay').textContent = device.mamay || '';
+                    const year = Number(String(device.ngayktsd || '').slice(0, 4));
+                    row.querySelector('.device-year').textContent = year > 1970 ? String(year) : '';
+                });
+                editDeviceDialog.close();
+                document.getElementById('add-row-status').textContent = 'Đã cập nhật thiết bị; tên và S/N trong kế hoạch không thay đổi.';
+            } catch (error) {
+                errorMessage.textContent = error.message;
+            } finally {
+                editDeviceForm.querySelectorAll('input, select, button').forEach(el => { el.disabled = false; });
+            }
+        });
+    }
+
+    document.querySelectorAll('.plan-row').forEach(bindPlanRow);
 
     const newRow = document.getElementById('new-row');
     if (newRow) {
@@ -416,12 +557,11 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
         const serialInput = document.getElementById('new-serial');
         const yearInput = document.getElementById('new-year');
         const saveButton = document.getElementById('new-save');
+        const status = document.getElementById('add-row-status');
 
         newRow.querySelectorAll('.q-btn').forEach(button => {
             button.addEventListener('click', () => {
-                const selected = !button.classList.contains('active');
-                button.classList.toggle('active', selected);
-                button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+                setQuarterButton(button, nextQuarterMark(button));
             });
         });
 
@@ -444,25 +584,56 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 nameInput.focus();
                 return;
             }
-            saveButton.disabled = true;
+            newRow.querySelectorAll('input, select, button').forEach(el => { el.disabled = true; });
+            status.textContent = '';
             try {
                 const data = await post('addRow', {
                     ten_thietbi: name,
                     so_serial: serialInput.value.trim(),
+                    mamay: document.getElementById('new-mamay').value.trim(),
+                    homay: document.getElementById('new-homay').value,
                     nam_sx: yearInput.value.trim(),
                     quarters: rowQuarters(newRow),
                     donvi_lam_chinh: newRow.querySelector('.new-chinh').value,
                     donvi_lam_phu: newRow.querySelector('.new-phu').value,
                     ghi_chu: document.getElementById('new-note').value.trim()
                 });
-                const url = new URL(window.location.href);
-                url.searchParams.delete('search');
-                url.searchParams.delete('trangthai');
-                url.hash = 'plan-row-' + data.plan_id;
-                window.location.assign(url.toString());
+                newRow.style.display = 'none';
+                newRow.querySelectorAll('input').forEach(input => { input.value = ''; });
+                newRow.querySelectorAll('select').forEach(select => { select.value = ''; });
+                newRow.querySelectorAll('.q-btn').forEach(button => setQuarterButton(button, ''));
+                status.textContent = 'Đã thêm dòng kế hoạch.';
+                try {
+                    const url = new URL(window.location.href);
+                    url.searchParams.delete('action');
+                    url.hash = '';
+                    const response = await fetch(url.toString(), { headers: { 'Accept': 'text/html' } });
+                    if (!response.ok) { throw new Error('Không tải được dữ liệu mới'); }
+                    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+                    if (!page.getElementById('plan-table')) { throw new Error('Không tải được bảng kế hoạch'); }
+                    const addedRow = page.getElementById('plan-row-' + data.plan_id);
+                    if (addedRow) {
+                        const emptyRow = document.getElementById('empty-plan-row');
+                        if (emptyRow) { emptyRow.remove(); }
+                        newRow.after(addedRow);
+                        bindPlanRow(addedRow);
+                        addedRow.classList.add('just-added');
+                        window.setTimeout(() => addedRow.classList.remove('just-added'), 4000);
+                        document.getElementById('total-devices').textContent =
+                            document.querySelectorAll('.plan-row').length.toLocaleString('en-US');
+                        updateTotals();
+                    } else if (url.searchParams.get('search') || url.searchParams.get('trangthai')) {
+                        status.textContent = 'Đã thêm dòng; dòng mới không thuộc kết quả lọc hiện tại.';
+                    } else {
+                        throw new Error('Không tìm thấy dòng vừa thêm');
+                    }
+                } catch (error) {
+                    status.textContent = 'Đã lưu, nhưng không cập nhật được bảng: ' + error.message + '. Vui lòng tải lại trang.';
+                }
             } catch (error) {
-                saveButton.disabled = false;
                 alert(error.message);
+            } finally {
+                newRow.querySelectorAll('input, select, button').forEach(el => { el.disabled = false; });
             }
         });
     }
