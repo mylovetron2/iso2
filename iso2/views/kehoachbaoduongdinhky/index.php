@@ -6,7 +6,7 @@ $title = 'Kế hoạch Bảo dưỡng thiết bị định kỳ';
 require_once __DIR__ . '/../layouts/header.php'; 
 ?>
 
-<div class="container mx-auto px-4 py-6">
+<div class="w-full px-4 py-6">
     <div class="flex justify-between items-center mb-6">
         <h1 class="text-2xl font-bold flex items-center">
             <i class="fas fa-tools mr-2 text-blue-600"></i> Kế hoạch Bảo dưỡng thiết bị định kỳ

@@ -21,8 +21,9 @@ $namThamKhao = 2026;
 $search = $trangthai = $csrfToken = '';
 $pendingCount = 0;
 $quarterTotals = [1 => 0, 2 => 0, 3 => 0, 4 => 0];
+$plannedTotal = 1;
 $total = 1;
-$hoMayOptions = $donViOptions = [];
+$donViOptions = [];
 $rows = [[
     'ref' => null,
     'plan' => ['id' => 7, 'thietbi_id' => $GLOBALS['case']['device'] ?? 10, 'ten_thietbi' => 'Thiết bị', 'so_serial' => ''],
@@ -73,7 +74,17 @@ PHP;
                 self::assertStringContainsString('Sửa', $xpath->query($actionColumn . '//button[contains(@class, "edit-device")]')->item(0)->textContent);
             }
             self::assertSame($case['delete'], $xpath->query($actionColumn . '//button[contains(@class, "delete-plan-row")]')->length);
-            self::assertSame($case['admin_role'] || $case['editor'] || $case['delete'] || ($case['actions'] ?? 0) ? 14 : 13, $xpath->query('//table[@id="plan-table"]/thead/tr/th')->length);
+            self::assertSame($case['admin_role'] || $case['editor'] || $case['delete'] || ($case['actions'] ?? 0) ? 13 : 12, $xpath->query('//table[@id="plan-table"]/thead/tr/th')->length);
+            self::assertSame(0, $xpath->query('//table[@id="plan-table"]/thead/tr/th[contains(., "Họ máy")]')->length);
+            self::assertSame('1', trim($xpath->query('//*[@id="total-planned-devices"]')->item(0)->textContent));
+            self::assertSame(1, $xpath->query('//*[@id="plan-actions"]/following-sibling::div[@id="quarter-help"]')->length);
+            $helpLines = $xpath->query('//*[@id="quarter-help"]/p');
+            self::assertSame(3, $helpLines->length);
+            self::assertStringContainsString('TO – Bảo dưỡng nhỏ', $helpLines->item(1)->textContent);
+            self::assertStringContainsString('TP – Bảo dưỡng lớn', $helpLines->item(1)->textContent);
+            self::assertStringContainsString('background:#eab308;color:#1f2937', $html);
+            self::assertStringContainsString('background:#ea580c', $html);
+            self::assertStringContainsString('lần 3 bỏ chọn', $html);
         }
     }
 

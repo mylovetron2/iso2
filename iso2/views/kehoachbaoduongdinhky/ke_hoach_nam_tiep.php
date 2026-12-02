@@ -6,6 +6,8 @@ $title = 'Lập kế hoạch bảo dưỡng định kỳ năm ' . $namKeHoach;
 require_once __DIR__ . '/../layouts/header.php';
 
 $canEdit = hasPermission('kehoachbaoduong.edit');
+$showNhomLoai = $showNhomLoai ?? false;
+$nhomLoaiOptions = $nhomLoaiOptions ?? [];
 $canAdd = $canEdit || hasPermission('kehoachbaoduong.create');
 $canEditDevice = $canEdit || hasPermission('thietbi.edit') || hasAdminAccount();
 $canDelete = ($_SESSION['username'] ?? '') === 'admin';
@@ -45,7 +47,6 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
     #plan-table td.name-cell { white-space: normal; overflow-wrap: anywhere; min-width: 160px; max-width: 200px; }
     #plan-table th.mamay-col, #plan-table td.device-mamay { white-space: normal; overflow-wrap: anywhere; min-width: 80px; max-width: 140px; }
     #plan-table th.sn-col, #plan-table td.sn-cell { white-space: normal; overflow-wrap: anywhere; width: 70px; min-width: 70px; max-width: 70px; }
-    #plan-table th.homay-col, #plan-table td.device-homay { white-space: normal; overflow-wrap: anywhere; width: 150px; min-width: 150px; max-width: 150px; }
     #plan-table th.q-col, #plan-table td.q-cell { width: 110px; min-width: 110px; text-align: center; padding: 4px; }
     .q-wrap { display: flex; align-items: center; gap: 4px; justify-content: center; }
     .ref-mark { width: 22px; text-align: center; flex: none; font-size: 0.9rem; }
@@ -63,7 +64,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
     #plan-table tr.just-added { background-color: #d1fae5; }
 </style>
 
-<div class="container mx-auto px-4 py-6">
+<div class="w-full px-4 py-6">
     <div class="flex justify-between items-center mb-6">
         <h1 class="text-2xl font-bold flex items-center">
             <i class="fas fa-calendar-plus mr-2 text-blue-600"></i>
@@ -100,10 +101,14 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
         </div>
     </form>
 
-    <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-4">
+    <div class="grid grid-cols-2 md:grid-cols-6 gap-4 mb-4">
         <div class="bg-blue-50 border border-blue-200 rounded-lg p-3">
             <p class="text-sm text-blue-600 font-medium">Tổng thiết bị</p>
             <p id="total-devices" class="text-2xl font-bold text-blue-800"><?php echo number_format($total); ?></p>
+        </div>
+        <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+            <p class="text-sm text-emerald-600 font-medium">Tổng thiết bị đã kế hoạch</p>
+            <p id="total-planned-devices" class="text-2xl font-bold text-emerald-800"><?php echo number_format($plannedTotal); ?></p>
         </div>
         <?php foreach ($quarterColors as $q => $color): ?>
         <div class="rounded-lg p-3 border" style="border-color:<?php echo $color; ?>;background:<?php echo $color; ?>15">
@@ -113,10 +118,8 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
         <?php endforeach; ?>
     </div>
 
-    <div class="mb-4 text-sm text-gray-600 flex flex-wrap items-center gap-4">
-        <span><i class="fas fa-check text-blue-600"></i> Đã hoàn thành năm <?php echo (int)$namThamKhao; ?></span>
-        <span>Bấm vào ô Q1–Q4 để chọn quý kế hoạch <?php echo (int)$namKeHoach; ?>: bấm lần 1 chọn TO (vàng), lần 2 chọn TP (cam), lần 3 bỏ chọn.</span>
-        <span>Quý đã có tích năm <?php echo (int)$namThamKhao; ?> được chọn sẵn (viền nét đứt = chưa lưu).</span>
+    <div class="mb-4">
+        <div id="plan-actions" class="flex flex-wrap items-center gap-4 mb-2">
         <?php if ($canEdit && $pendingCount > 0): ?>
             <button type="button" id="apply-defaults" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1 rounded text-sm">
                 <i class="fas fa-save mr-1"></i> Lưu mặc định cho <span id="pending-count"><?php echo (int)$pendingCount; ?></span> thiết bị
@@ -131,9 +134,24 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
            class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm">
             <i class="fas fa-file-pdf mr-1"></i> In PDF
         </a>
+        <a href="kehoachbaoduong2027.php?action=exportWord&search=<?php echo urlencode($search); ?>"
+           class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1 rounded text-sm">
+            <i class="fas fa-file-word mr-1"></i> In Word
+        </a>
         <?php if (!$canEdit): ?>
             <span class="text-red-600 font-semibold">Bạn chỉ có quyền xem.</span>
         <?php endif; ?>
+        </div>
+        <div id="quarter-help" class="text-sm text-gray-600 space-y-1">
+            <p><i class="fas fa-check text-blue-600"></i> Đã hoàn thành năm <?php echo (int)$namThamKhao; ?></p>
+            <p>
+                Bấm ô Q1–Q4 để chọn quý kế hoạch <?php echo (int)$namKeHoach; ?>:
+                lần 1 <strong class="rounded px-1" style="background:#eab308;color:#1f2937">TO – Bảo dưỡng nhỏ</strong>,
+                lần 2 <strong class="rounded px-1 text-white" style="background:#ea580c">TP – Bảo dưỡng lớn</strong>,
+                lần 3 bỏ chọn.
+            </p>
+            <p>Quý đã có tích năm <?php echo (int)$namThamKhao; ?> được chọn sẵn (viền nét đứt = chưa lưu).</p>
+        </div>
     </div>
     <p id="add-row-status" role="status" class="mb-2 text-sm text-gray-700"></p>
 
@@ -148,7 +166,9 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                         <th class="px-2 py-2 text-left">Tên thiết bị</th>
                         <th class="mamay-col px-2 py-2 text-left border-l border-gray-300">Mã máy</th>
                         <th class="sn-col px-2 py-2 text-left border-l border-gray-300">Số S/N</th>
-                        <th class="homay-col px-2 py-2 text-left border-l border-gray-300">Họ máy</th>
+                        <?php if ($showNhomLoai): ?>
+                            <th class="nhomloai-col px-2 py-2 text-left border-l border-gray-300">Nhóm loại</th>
+                        <?php endif; ?>
                         <th class="px-2 py-2 text-left border-l border-gray-300">Năm SX</th>
                         <?php foreach ($quarterColors as $q => $color): ?>
                             <th class="q-col border-l border-gray-300">Q<?php echo $q; ?></th>
@@ -174,14 +194,19 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                         <td class="px-2 py-1 border-l border-gray-300">
                             <input type="text" id="new-serial" maxlength="100" placeholder="Số S/N" class="w-full border border-gray-300 rounded px-2 py-1 text-sm" style="min-width:70px">
                         </td>
+                        <?php if ($showNhomLoai): ?>
                         <td class="px-2 py-1 border-l border-gray-300">
-                            <select id="new-homay" aria-label="Họ máy" title="Nếu thiết bị đã tồn tại, lựa chọn này sẽ cập nhật họ máy của thiết bị" class="w-full border border-gray-300 rounded px-2 py-1 text-sm">
-                                <option value="">-- Chọn họ máy --</option>
-                                <?php foreach ($hoMayOptions as $hoMayOption): ?>
-                                    <option value="<?php echo htmlspecialchars($hoMayOption, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($hoMayOption, ENT_QUOTES, 'UTF-8'); ?></option>
+                            <select id="new-nhomloai" aria-label="Nhóm loại" class="w-full border border-gray-300 rounded px-2 py-1 text-sm">
+                                <option value="">-- Chọn nhóm loại --</option>
+                                <?php foreach ($nhomLoaiOptions as $option): ?>
+                                    <option value="<?php echo htmlspecialchars($option, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($option, ENT_QUOTES, 'UTF-8'); ?></option>
                                 <?php endforeach; ?>
+                                <?php if (!in_array('Khác', $nhomLoaiOptions, true)): ?>
+                                    <option value="Khác">Khác</option>
+                                <?php endif; ?>
                             </select>
                         </td>
+                        <?php endif; ?>
                         <td class="px-2 py-1 border-l border-gray-300">
                             <input type="number" id="new-year" min="1000" max="9999" step="1"
                                    placeholder="Năm SX" aria-label="Năm sản xuất"
@@ -207,7 +232,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                     </tr>
                 <?php endif; ?>
                 <?php if (empty($rows)): ?>
-                    <tr id="empty-plan-row"><td colspan="<?php echo $showActions ? 14 : 13; ?>" class="px-4 py-8 text-center text-gray-500">Không có thiết bị nào.</td></tr>
+                    <tr id="empty-plan-row"><td colspan="<?php echo ($showActions ? 13 : 12) + ($showNhomLoai ? 1 : 0); ?>" class="px-4 py-8 text-center text-gray-500">Không có thiết bị nào.</td></tr>
                 <?php endif; ?>
                 <?php foreach ($rows as $row):
                     $ref = $row['ref'];
@@ -251,7 +276,9 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                         </td>
                         <td class="device-mamay px-2 py-1 text-sm font-mono text-gray-700 border-l border-gray-300"><?php echo htmlspecialchars((string)($source['mamay'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
                         <td class="sn-cell px-2 py-1 text-sm font-mono text-blue-700 border-l border-gray-300"><?php echo htmlspecialchars((string)($source['so_serial'] ?? '')); ?></td>
-                        <td class="device-homay px-2 py-1 text-sm text-gray-700 border-l border-gray-300"><?php echo htmlspecialchars((string)($plan['homay'] ?? $ref['homay'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
+                        <?php if ($showNhomLoai): ?>
+                            <td class="device-nhomloai px-2 py-1 text-sm text-gray-700 border-l border-gray-300"><?php echo htmlspecialchars((string)($plan['nhom_loai'] ?? $ref['nhom_loai'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
+                        <?php endif; ?>
                         <td class="device-year px-2 py-1 text-sm text-gray-700 text-center border-l border-gray-300"><?php echo $formatYear($source['ngayktsd'] ?? ''); ?></td>
                         <?php foreach ($quarterColors as $q => $color):
                             $refDone = $ref !== null && !empty($ref['qui_' . $q . '_hoantat']);
@@ -308,8 +335,8 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
         <label class="block">Mã máy (để trống để tự tạo từ mã vật tư, model và S/N)
             <input id="edit-device-mamay" maxlength="255" class="w-full border rounded px-2 py-1">
         </label>
-        <label class="block">Họ máy
-            <select id="edit-device-homay" class="w-full border rounded px-2 py-1"></select>
+        <label class="block" id="edit-device-nhomloai-label" style="display:none">Nhóm loại
+            <select id="edit-device-nhomloai" class="w-full border rounded px-2 py-1"></select>
         </label>
         <label class="block">Năm SX (lưu vào ngày sử dụng)
             <input id="edit-device-year" type="number" min="1000" max="9999" step="1" class="w-full border rounded px-2 py-1">
@@ -330,6 +357,8 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
     const endpoint = 'kehoachbaoduong2027.php?action=';
     const canEdit = <?php echo $canEdit ? 'true' : 'false'; ?>;
     function updateTotals() {
+        document.getElementById('total-planned-devices').textContent =
+            Array.from(document.querySelectorAll('.plan-row')).filter(row => row.querySelector('.q-btn.active')).length.toLocaleString('en-US');
         for (let q = 1; q <= 4; q++) {
             document.getElementById('total-q' + q).textContent =
                 document.querySelectorAll('.plan-row .q-btn.q' + q + '.active').length;
@@ -412,12 +441,15 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 document.getElementById('edit-device-name').value = device.tenvt || '';
                 document.getElementById('edit-device-serial').value = device.somay || '';
                 document.getElementById('edit-device-mamay').value = device.mamay || '';
-                const select = document.getElementById('edit-device-homay');
-                select.replaceChildren(new Option('-- Chọn họ máy --', ''));
-                const options = data.homay_options.slice();
-                if (device.homay && !options.includes(device.homay)) { options.push(device.homay); }
-                options.forEach(value => select.add(new Option(value, value)));
-                select.value = device.homay || '';
+                const nhomLoaiLabel = document.getElementById('edit-device-nhomloai-label');
+                nhomLoaiLabel.style.display = data.has_nhom_loai ? '' : 'none';
+                const nhomLoaiSelect = document.getElementById('edit-device-nhomloai');
+                const nhomLoaiOptions = (data.nhom_loai_options || []).slice();
+                if (device.nhom_loai && !nhomLoaiOptions.includes(device.nhom_loai)) { nhomLoaiOptions.push(device.nhom_loai); }
+                nhomLoaiSelect.replaceChildren(new Option('-- Chọn nhóm loại --', ''));
+                nhomLoaiOptions.forEach(value => nhomLoaiSelect.add(new Option(value, value)));
+                if (!nhomLoaiOptions.includes('Khác')) { nhomLoaiSelect.add(new Option('Khác', 'Khác')); }
+                nhomLoaiSelect.value = device.nhom_loai || '';
                 const year = String(device.ngayktsd || '').slice(0, 4);
                 document.getElementById('edit-device-year').value = /^\d{4}$/.test(year) && year !== '0000' ? year : '';
                 document.getElementById('edit-device-error').textContent = '';
@@ -528,13 +560,14 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                     tenvt: document.getElementById('edit-device-name').value.trim(),
                     somay: document.getElementById('edit-device-serial').value.trim(),
                     mamay: document.getElementById('edit-device-mamay').value.trim(),
-                    homay: document.getElementById('edit-device-homay').value,
+                    nhom_loai: document.getElementById('edit-device-nhomloai').value.trim(),
                     nam_sx: document.getElementById('edit-device-year').value.trim()
                 });
                 const device = data.device;
                 document.querySelectorAll('.plan-row').forEach(row => {
                     if (Number(row.dataset.deviceId) !== Number(device.stt)) { return; }
-                    row.querySelector('.device-homay').textContent = device.homay || '';
+                    const nhomLoaiCell = row.querySelector('.device-nhomloai');
+                    if (nhomLoaiCell) { nhomLoaiCell.textContent = device.nhom_loai || ''; }
                     row.querySelector('.device-mamay').textContent = device.mamay || '';
                     const year = Number(String(device.ngayktsd || '').slice(0, 4));
                     row.querySelector('.device-year').textContent = year > 1970 ? String(year) : '';
@@ -591,7 +624,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                     ten_thietbi: name,
                     so_serial: serialInput.value.trim(),
                     mamay: document.getElementById('new-mamay').value.trim(),
-                    homay: document.getElementById('new-homay').value,
+                    nhom_loai: document.getElementById('new-nhomloai') ? document.getElementById('new-nhomloai').value.trim() : '',
                     nam_sx: yearInput.value.trim(),
                     quarters: rowQuarters(newRow),
                     donvi_lam_chinh: newRow.querySelector('.new-chinh').value,

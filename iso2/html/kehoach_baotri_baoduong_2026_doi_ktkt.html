@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kế hoạch bảo trì bảo dưỡng máy móc thiết bị năm 2026 - Đội Kiểm tra khai thác</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      background: #f1f5f9;
+      color: #1e293b;
+      font-family: "Segoe UI", Arial, sans-serif;
+      line-height: 1.5;
+    }
+    main { max-width: 1250px; margin: 0 auto; }
+    header {
+      padding: 20px 24px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background: #fff;
+      text-align: center;
+      box-shadow: 0 1px 3px rgb(15 23 42 / 8%);
+    }
+    header .org { font-weight: 600; color: #475569; text-transform: uppercase; font-size: .85rem; }
+    header h1 { margin: 6px 0 4px; color: #312e81; font-size: 1.5rem; text-transform: uppercase; }
+    header .sub { color: #475569; }
+    .approve { display: flex; justify-content: flex-end; margin-top: 10px; }
+    .approve div { text-align: center; font-size: .9rem; }
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin: 16px 0;
+      padding: 12px 16px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background: #fff;
+      box-shadow: 0 1px 3px rgb(15 23 42 / 8%);
+    }
+    .toolbar input, .toolbar select {
+      padding: 7px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font: inherit;
+    }
+    .toolbar input { flex: 1 1 260px; }
+    .count { margin-left: auto; color: #475569; font-size: .9rem; }
+    .stats { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+    .stat {
+      flex: 1 1 140px;
+      padding: 10px 14px;
+      border: 1px solid #c7d2fe;
+      border-radius: 8px;
+      background: #eef2ff;
+    }
+    .stat b { display: block; font-size: 1.4rem; color: #3730a3; }
+    section {
+      margin: 18px 0;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background: #fff;
+      box-shadow: 0 1px 3px rgb(15 23 42 / 8%);
+      overflow: hidden;
+    }
+    section > h2 {
+      margin: 0;
+      padding: 12px 18px;
+      background: #4338ca;
+      color: #fff;
+      font-size: 1.1rem;
+    }
+    .scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    th, td { padding: 7px 10px; border: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
+    th { background: #e0e7ff; color: #312e81; white-space: nowrap; }
+    tbody tr:hover { background: #f8fafc; }
+    td.stt, td.center { text-align: center; white-space: nowrap; }
+    td.mono { font-family: Consolas, monospace; font-size: .85rem; overflow-wrap: anywhere; }
+    .muted { color: #94a3b8; }
+    .chip {
+      display: inline-block;
+      min-width: 34px;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: .8rem;
+      text-align: center;
+    }
+    .chip.TO { background: #dcfce7; color: #166534; }
+    .chip.TP { background: #ffedd5; color: #9a3412; }
+    td.q.on { background: #eef2ff; }
+    .notice {
+      margin: 16px 0;
+      padding: 12px 16px;
+      border-left: 4px solid #f59e0b;
+      border-radius: 4px;
+      background: #fffbeb;
+      color: #78350f;
+      font-size: .9rem;
+    }
+    .sign { display: flex; justify-content: space-around; margin: 28px 0 8px; text-align: center; }
+    .sign div { min-width: 200px; }
+    .empty { padding: 20px; text-align: center; color: #64748b; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .toolbar { display: none; }
+      section, header { box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="org">LD Việt - Nga Vietsovpetro<br>XN Địa Vật Lý GK</div>
+    <h1>Kế hoạch bảo trì bảo dưỡng máy móc thiết bị năm 2026</h1>
+    <div class="sub">Đội Kiểm tra khai thác</div>
+    <div class="approve">
+      <div><b>Phê duyệt</b><br>Giám đốc XN Địa Vật Lý GK<br><br><br><b>Phạm Hồng Khanh</b></div>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Tìm theo tên thiết bị, S/N, STT...">
+    <select id="fType">
+      <option value="">Tất cả loại BD</option>
+      <option value="TO">TO</option>
+      <option value="TP">TP</option>
+    </select>
+    <select id="fExec">
+      <option value="">Tất cả đơn vị thực hiện</option>
+      <option value="KTKT">KTKT</option>
+      <option value="XSCTBĐVL">XSCTBĐVL</option>
+      <option value="Dịch vụ">Dịch vụ</option>
+    </select>
+    <select id="fQ">
+      <option value="">Tất cả quí</option>
+      <option value="1">Quí 1</option><option value="2">Quí 2</option><option value="3">Quí 3</option><option value="4">Quí 4</option>
+    </select>
+    <select id="fGroup"><option value="">Tất cả nhóm thiết bị</option></select>
+    <span class="count" id="count"></span>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="notice">
+    Ký hiệu <b>TO</b> (bảo dưỡng nhỏ) / <b>TP</b> (bảo dưỡng lớn) được giữ nguyên theo bản in gốc.
+    Quí của TO/TP lấy theo vị trí cột trong bản in gốc.
+  </div>
+
+  <div id="sections"></div>
+
+  <div class="sign">
+    <div><b>Lãnh đạo bộ phận</b><br>(Ký, ghi rõ họ tên)</div>
+    <div><b>Xưởng SCTB ĐVL</b><br>(Ký, ghi rõ họ tên)</div>
+    <div><b>VISA</b></div>
+  </div>
+</main>
+
+<script>
+// Mỗi dòng: STT | Tên | S/N | Năm SX | Thực hiện | Quí | Loại BD | Ghi chú
+// Thực hiện: a = XSCTBĐVL chính, KTKT phụ | b = KTKT chính, XSCTBĐVL phụ | d = Dịch vụ chính, KTKT phụ
+const EXEC = {
+  a: ['XSCTBĐVL', 'KTKT'],
+  b: ['KTKT', 'XSCTBĐVL'],
+  d: ['Dịch vụ', 'KTKT']
+};
+
+const GROUPS = [
+  { no: 1, name: 'Máy giếng - Trạm đo', raw: `
+1.1|MBH|11440856|2021|b|1|TO|
+1.2|MBH|11484088|2021|b|1|TO|
+1.3|MPL 024|10002832|2011|a|1|TO|
+1.4|MPL 024|10003697|2011|a|3|TO|
+1.5|MPL 030|218711|2011|a|1|TO|
+1.6|MPL 030|10002380|2011|a|3|TO|
+1.7|UMT 007|11511544|2021|a|3|TO|
+1.8|UMT 007|11550804|2021|a|3|TO|
+1.9|UMT 008|10022372|2015|a|3|TO|
+1.10|UMT 008|10022886|2015|a|1|TO|
+1.11|XTU 004|AJG00068|2011|a|1|TO|
+1.12|XTU 004|218421|2013|a|1|TO|
+1.13|XTU 004|215996|2013|a|1|TO|
+1.14|XTU 002|10010121|2013|a|3|TO|
+1.15|XTU 002|10010448|2013|a|3|TO|
+1.16|XTU 011|11242365|2019|a|1|TO|
+1.17|XTU 011|11258572|2019|a|1|TO|
+1.18|XTU 011|16313311|2024|a|3|TO|
+1.19|XTU 011|16313312|2024|a|3|TO|
+1.20|QPC 003|10003198|2011|a|2|TO|
+1.21|QPC 003|10003201|2011|a|2|TO|
+1.22|QPC 201|16297101|2024|a|3|TO|
+1.23|QPC 201|16292557|2024|a|3|TO|
+1.24|PGR 021|219464|2009|a|3|TO|
+1.25|PGR 021|219465|2011|a|3|TO|
+1.26|PGR 021|219466|2011|a|1|TO|
+1.27|PGR 021|211803|2006|a|1|TO|
+1.28|PGR 021|211683|2006|a|1|TO|
+1.29|PGR 020|10003682|2011|a|2|TO|
+1.30|PGR 020|10003683|2011|a|2|TO|
+1.31|PGR 020|16249248|2024|a|1|TO|
+1.32|PGR 020|16259538|2024|a|1|TO|
+1.33|FDR 019|219448|2009|a|2|TO|
+1.34|FDR 020|10003705|2011|a|3|TO|
+1.35|FDR 020|10003628|2011|a|1|TO|
+1.36|FDR 020|111668024|2019|a|1|TO|
+1.37|FDR 020|111668028|2019|a|1|TO|
+1.38|FDI 001|10008946|2012|a|2|TO|
+1.39|FDI 001|10009015|2012|a|2|TO|
+1.40|ILS|10010856|2013|a|1|TO|
+1.41|CTF 004|10002931|2011|a|1|TO|
+1.42|CTF 004|10003381|2011|a|1|TO|
+1.43|CTF 004|11710091|2021|a|3|TO|
+1.44|CTF 201|16322649|2024|a|4|TO|
+1.45|CTF 201|16321925|2024|a|4|TO|
+1.46|HTU|11011121|2013|a|1|TO|
+1.47|HTU|11011122|2013|a|1|TO|
+1.48|MLT 101|001185|2015|a|1|TO|
+1.49|MLT 101|001186|2016|a|1|TO|
+1.50|MLT 102|002085|2019|a|1|TO|
+1.51|MLT 102|002086|2019|a|1|TO|
+1.52|MLT 002|001412|2016|a|2|TO|
+1.53|MLT 002|001413|2016|a|4|TO|
+1.54|MLT 002|002017|2019|a|4|TO|
+1.55|MLT 002|002018|2019|a|4|TO|
+1.56|TCU 101|001191|2015|a|4|TO|
+1.57|TCU 101|001192|2015|a|4|TO|
+1.58|TCU 002|001616|2018|a|4|TO|
+1.59|TCU 002|001706|2018|a|4|TO|
+1.60|GCL 101|001164|2015|a|1|TO|
+1.61|GCL 101|001161|2019|a|3|TO|
+1.62|GCL 101|001163|2019|a|1|TO|
+1.63|GCL 001|001344|2018|a|1|TO|
+1.64|GCL 001|001345|2018|a|1|TO|
+1.65|GCL 001|001682|2018|a|1|TO|
+1.66|GCL 001|001710|2018|a|2|TO|
+1.67|GCL 001|001942|2019|a|2|TO|
+1.68|GCL 001|002006|2019|a|1|TO|
+1.69|QPT 101|001154|2015|a|1|TO|
+1.70|QPT 101|001158|2015|a|1|TO|
+1.71|QPT 101|001153|2019|a|2|TO|
+1.72|QPT 101|001157|2019|a|1|TO|
+1.73|QPT 001|001489|2018|a|1|TO|
+1.74|QPT 001|001719|2018|a|1|TO|
+1.75|QPT 001|002003|2019|a|2|TO|
+1.76|QPT 001|002004|2019|a|1|TO|
+1.77|FDT 101|001166|2015|a|1|TO|
+1.78|FDT 101|001167|2015|a|2|TO|
+1.79|FDT 101|001550|2019|a|1|TO|
+1.80|FDT 001|001169|2018|a|1|TO|
+1.81|IFM 105|001327|2015|a|4|TO|
+1.82|IFM 105|001328|2015|a|4|TO|
+1.83|IFM 002|001462|2018|a|4|TO|
+1.84|IFM 002|001510|2018|a|4|TO|
+1.85|CFT 101|001171|2015|a|4|TO|
+1.86|CFT 101|001175|2015|a|4|TO|
+1.87|CFT 104|002087|2019|a|2|TO|
+1.88|CFT 104|002088|2019|a|2|TO|
+1.89|CFT 001|001743|2018|a|1|TO|
+1.90|CFT 001|001744|2018|a|1|TO|
+1.91|CFT 001|001869|2019|a|1|TO|
+1.92|CFT 001|001918|2019|a|1|TO|
+1.93|RAS 002|003021|2016|a|4|TO|
+1.94|RAS 002|003022|2016|a|4|TO|
+1.95|PO|PO-K-42-175/120|2012|a|1|TO|
+1.96|CCL 2-3/4"|K6-07|2014|a|4|TO|
+1.97|CCL 2-3/4"|K6-08|2014|a|4|TO|
+1.98|CCL 2-3/4"|73-01|2021|a|4|TO|
+1.99|CCL 2-3/4"|73-04|2021|a|4|TO|
+1.100|GR 2-3/4"|L6-03|2014|a|2|TO|
+1.101|GR 2-3/4"|L6-04|2014|a|2|TO|
+1.102|GR 2-3/4"|86-02|2021|a|2|TO|
+1.103|GR 2-3/4"|86-03|2021|a|2|TO|
+1.104|RIB 2-3/4"|A7-03|2011|a|1|TP|
+1.105|RIB 2-3/4"|A7-04|2011|a|3|TP|
+1.106|RIB 2-3/4"|IWO 40-02|2014|a|1|TO|
+1.107|RIB 2-3/4"|IWO 40-03|2014|a|2|TO|
+1.108|RIB 2-3/4"|J8JE6-02|2019|a|1|TO|
+1.109|RIB 2-3/4"|JC1I7-01|2019|a|3|TO|
+1.110|RIB 3-1/8"|909101|2023|a|4|TO|
+1.111|RIB 3-1/8"|909102|2023|a|4|TO|
+1.112|MIT- 40F|10011639|2013|a|1|TO|
+1.113|MIT- 40F|10011661|2013|a|1|TO|
+1.114|MIT- 60F|10011613|2013|a|2|TO|
+1.115|MIT- 60F|10011660|2013|a|2|TO|
+1.116|MAC- 40F|3301|2016|a|2|TP|
+1.117|MAC- 40F|3302|2016|a|2|TP|
+1.118|STIP_ CPFC|CP 26591|2010|a|1|TO|
+1.119|STIP_ CPFC|CP 25349|2010|a|3|TO|
+1.120|STIP_ CPFC|CP 21782|2009|a|3|TO|
+1.121|STIP_ CPFC|CP 25314|2012|a|1|TO|
+1.122|STIP_ CPFC|CP-26413|2012|a|2|TO|
+1.123|STIP_ CPFC|CP-20183357|2019|a|1|TO|
+1.124|STIP_ CPFC|CP-20183358|2019|a|1|TO|
+1.125|HIP 002|001674|2016|a|2|TO|
+1.126|HIP 002|001675|2016|a|1|TO|
+1.127|HIP 002|001713|2018|a|2|TO|
+1.128|HIP 002|001174|2018|a|2|TO|
+1.129|Wireline Mast 80ft|WM|2015|a|1|TO|
+` },
+  { no: 2, name: 'Thiết bị khống chế áp suất', raw: `
+2.1|TBMG|CH-PCE-02|2019|a|2|TO|
+2.2|TBMG|CH-PCE-07|2018|a|4|TO|
+2.3|Bơm mỡ TBMG|CH-GIU-05|2017|a|3|TO|
+2.4|Bộ khống chế áp suất 4" LW Siva|4" Lightweight Siva|2019|d|1|TP|Kiểm tra MPI test sau 5 năm sử dụng
+` },
+  { no: 3, name: 'Vỏ trạm, khung dầm', raw: `
+3.1|Vỏ trạm đo|CH-LGU-02|2015|a|1|TO|
+3.2|Vỏ trạm đo|CH-LGU-07|2011|a|3|TO|
+3.3|Vỏ trạm đo|CH-LGU-08|2018|a|4|TO|
+3.4|Vỏ trạm đo|CH-LGU-10|2015|a|3|TO|
+3.5|Vỏ trạm đo|CH-LGU-12|2019|a|1|TP|
+` },
+  { no: 4, name: 'Vỏ trạm tời', raw: `
+4.1|Vỏ trạm tời|WLU-04|2006|a|3|TO|
+4.2|Vỏ trạm tời|WLU-05|2009|a|4|TO|
+4.3|Vỏ trạm tời|WLU-15|2012|a|1|TO|
+4.4|Vỏ phụ tùng tời|CH-DH-03|2020|a|1|TO|
+` },
+  { no: 5, name: 'Giá tang cáp', raw: `
+5.1|Giá tang cáp|CH-DR-01||a|2|TO|
+5.2|Giá tang cáp|CH-DR-03||a|1|TO|
+5.3|Giá tang cáp|CH-DR-06||a|1|TO|
+` },
+  { no: 6, name: 'Container thiết bị', raw: `
+6.1|Container|CH-CON-02|2017|a|1|TO|
+6.2|Container|CH-CON-04|2022|a|2|TO|
+6.3|Container|CH-CON-07|2023|a|1|TO|
+6.4|Container|CH-CON-11|2017|a|4|TO|
+6.5|Container|CH-CON-16|2020|a|3|TO|
+` }
+];
+
+GROUPS.forEach(g => {
+  g.rows = g.raw.trim().split('\n').map(line => {
+    const [stt, name, sn, year, ex, q, type, note] = line.split('|');
+    const [main, aux] = EXEC[ex];
+    return { stt, name, sn, year, main, aux, q: +q, type, note: note || '', group: g.name };
+  });
+});
+const TOTAL = GROUPS.reduce((n, g) => n + g.rows.length, 0);
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const cell = v => v ? esc(v) : '<span class="muted">—</span>';
+
+GROUPS.forEach(g => $('fGroup').insertAdjacentHTML('beforeend', `<option>${esc(g.name)}</option>`));
+
+function matches(r) {
+  const text = $('q').value.trim().toLowerCase();
+  const t = $('fType').value, e = $('fExec').value, g = $('fGroup').value, fq = $('fQ').value;
+  if (fq !== '' && String(r.q) !== fq) return false;
+  if (text && !(`${r.name} ${r.sn} ${r.stt}`.toLowerCase().includes(text))) return false;
+  if (t && r.type !== t) return false;
+  if (e && r.main !== e && r.aux !== e) return false;
+  if (g && r.group !== g) return false;
+  return true;
+}
+
+function rowHtml(r) {
+  return `<tr>
+    <td class="stt">${esc(r.stt)}</td><td>${esc(r.name)}</td>
+    <td class="mono">${cell(r.sn)}</td><td class="center">${cell(r.year)}</td>
+    <td>${cell(r.main)}</td><td>${cell(r.aux)}</td>
+    ${[1, 2, 3, 4].map(q => `<td class="center q${q === r.q ? ' on' : ''}">${q === r.q ? `<span class="chip ${esc(r.type)}">${esc(r.type)}</span>` : ''}</td>`).join('')}
+    <td>${esc(r.note)}</td></tr>`;
+}
+
+function update() {
+  const shown = [];
+  let html = '';
+  GROUPS.forEach(g => {
+    const rows = g.rows.filter(matches);
+    if (!rows.length) return;
+    shown.push(...rows);
+    html += `<section><h2>${g.no}. ${esc(g.name)}</h2><div class="scroll"><table>
+      <thead><tr>
+        <th>STT</th><th>Tên thiết bị</th><th>Số S/N</th><th>Năm SX</th>
+        <th>Thực hiện chính</th><th>Phụ trợ</th><th>Quí 1</th><th>Quí 2</th><th>Quí 3</th><th>Quí 4</th><th>Ghi chú</th>
+      </tr></thead><tbody>${rows.map(rowHtml).join('')}</tbody></table></div></section>`;
+  });
+  $('sections').innerHTML = html || '<div class="empty">Không có dữ liệu phù hợp</div>';
+  $('count').textContent = `Hiển thị ${shown.length} / ${TOTAL} thiết bị`;
+  const cnt = f => shown.filter(f).length;
+  $('stats').innerHTML = [
+    ['Tổng thiết bị', shown.length],
+    ['TO', cnt(r => r.type === 'TO')],
+    ['TP', cnt(r => r.type === 'TP')],
+    ['XSCTBĐVL chính', cnt(r => r.main === 'XSCTBĐVL')],
+    ['KTKT chính', cnt(r => r.main === 'KTKT')],
+    ['Dịch vụ', cnt(r => r.main === 'Dịch vụ')],
+    ['Quí 1', cnt(r => r.q === 1)],
+    ['Quí 2', cnt(r => r.q === 2)],
+    ['Quí 3', cnt(r => r.q === 3)],
+    ['Quí 4', cnt(r => r.q === 4)]
+  ].map(([k, v]) => `<div class="stat"><b>${v}</b>${k}</div>`).join('');
+}
+
+['q', 'fType', 'fExec', 'fQ', 'fGroup'].forEach(id => $(id).addEventListener('input', update));
+update();
+</script>
+</body>
+</html>

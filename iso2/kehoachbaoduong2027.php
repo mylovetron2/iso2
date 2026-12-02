@@ -43,6 +43,14 @@ switch ($action) {
         $controller->exportKeHoachPdf();
         break;
 
+    case 'exportWord':
+        if (!hasPermission('kehoachbaoduong.view')) {
+            http_response_code(403);
+            exit('Bạn không có quyền xem kế hoạch bảo dưỡng.');
+        }
+        $controller->exportKeHoachWord();
+        break;
+
     case 'addRow':
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             http_response_code(405);

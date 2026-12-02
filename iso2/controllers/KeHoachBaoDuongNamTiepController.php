@@ -13,6 +13,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     public const NAM_THAM_KHAO = 2026;
     private const PLAN_MARK = 'TO';
     private const GHI_CHU_MAX = 255;
+    private const GIAM_DOC = 'Phạm Hồng Khanh';
+    private const NHOM_LOAI_MAX = 100;
 
     public function index(): void
     {
@@ -27,7 +29,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
 
         try {
             $rows = $this->buildRows($search);
-            $hoMayOptions = $this->loadHoMayOptions();
+            $nhomLoaiOptions = $this->loadNhomLoaiOptions();
+            $showNhomLoai = $this->hasNhomLoai();
         } catch (Exception $e) {
             error_log('Error in KeHoachBaoDuongNamTiepController::index: ' . $e->getMessage());
             http_response_code(500);
@@ -45,7 +48,11 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
 
         $quarterTotals = [1 => 0, 2 => 0, 3 => 0, 4 => 0];
+        $plannedTotal = 0;
         foreach ($rows as $row) {
+            if (in_array(true, $row['quarters'], true)) {
+                $plannedTotal++;
+            }
             foreach ($quarterTotals as $q => $_) {
                 if ($row['quarters'][$q]) {
                     $quarterTotals[$q]++;
@@ -53,7 +60,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             }
         }
         $total = count($rows);
-        $donViOptions = ['KTKT', 'ĐVLTH', 'CNM', 'RDNGA', 'TV'];
+        $donViOptions = ['KTKT', 'ĐVLTH', 'CNM', 'RDNGA', 'XSCTBĐVL', 'TV'];
 
         require __DIR__ . '/../views/kehoachbaoduongdinhky/ke_hoach_nam_tiep.php';
     }
@@ -80,34 +87,48 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     }
 
     /**
-     * Xuất PDF kế hoạch bảo trì bảo dưỡng máy móc thiết bị năm kế hoạch,
-     * nhóm theo họ máy, chỉ gồm các thiết bị đã chọn ít nhất một quý.
+     * Dữ liệu in kế hoạch: thiết bị đã chọn ít nhất một quý,      nhóm theo nhóm loại.
+     *
+     * @return array<string, array<int, array>>
      */
-    public function exportKeHoachPdf(): void
+    private function sortPrintGroupItems(array $items): array
     {
-        $nam = self::NAM_KE_HOACH;
-        $search = trim((string)($_GET['search'] ?? ''));
+        $firstSelectedQuarter = static function (array $item): int {
+            foreach ($item['marks'] as $quarter => $mark) {
+                if ($mark !== '') {
+                    return (int)$quarter;
+                }
+            }
+            return PHP_INT_MAX;
+        };
+        usort($items, static fn(array $a, array $b): int => $firstSelectedQuarter($a) <=> $firstSelectedQuarter($b));
+        return $items;
+    }
 
+    protected function buildPrintGroups(string $search, string $format): array
+    {
         try {
             $rows = $this->withQuarterMarks($this->buildRows($search));
         } catch (Exception $e) {
-            error_log('Error in KeHoachBaoDuongNamTiepController::exportKeHoachPdf: ' . $e->getMessage());
+            error_log('Error in KeHoachBaoDuongNamTiepController::export' . $format . ': ' . $e->getMessage());
             http_response_code(500);
-            exit('Không xuất được PDF. Vui lòng kiểm tra PHP error log.');
+            exit('Không xuất được ' . $format . '. Vui lòng kiểm tra PHP error log.');
         }
 
         $groups = [];
+        $showDeviceCode = strtoupper(trim($this->getUserMadv())) === 'TV';
         foreach ($rows as $row) {
             if (!in_array(true, $row['quarters'], true)) {
                 continue;
             }
             $source = $row['plan'] ?? $row['ref'];
-            $homay = trim((string)($source['homay'] ?? ''));
-            $key = $homay !== '' ? mb_strtoupper($homay, 'UTF-8') : 'KHÁC';
+            $nhomLoai = trim((string)($source['nhom_loai'] ?? ''));
+            $key = $nhomLoai !== '' ? mb_strtoupper($nhomLoai, 'UTF-8') : 'KHÁC';
             $time = strtotime((string)($source['ngayktsd'] ?? ''));
             $year = $time ? (int)date('Y', $time) : 0;
             $groups[$key][] = [
                 'ten' => (string)($source['ten_thietbi'] ?? ''),
+                'mavt' => $showDeviceCode ? trim((string)($source['mavt'] ?? '')) : '',
                 'serial' => (string)($source['so_serial'] ?? ''),
                 'year' => $year > 1970 ? (string)$year : '',
                 'chinh' => $this->unitLabel((string)($row['plan']['donvi_lam_chinh'] ?? $row['ref']['donvi_lam_chinh'] ?? '')),
@@ -116,13 +137,26 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
                 'ghi_chu' => (string)($row['plan']['ghi_chu'] ?? $row['ref']['ghi_chu'] ?? ''),
             ];
         }
+        foreach ($groups as &$items) {
+            $items = $this->sortPrintGroupItems($items);
+        }
+        unset($items);
         uksort($groups, static function (string $a, string $b): int {
             return ($a === 'KHÁC') <=> ($b === 'KHÁC') ?: strcmp($a, $b);
         });
+        return $groups;
+    }
 
+    /**
+     * Xuất PDF kế hoạch bảo trì bảo dưỡng máy móc thiết bị năm kế hoạch,
+     * nhóm theo nhóm loại, chỉ gồm các thiết bị đã chọn ít nhất một quý.
+     */
+    public function exportKeHoachPdf(): void
+    {
+        $nam = self::NAM_KE_HOACH;
+        $groups = $this->buildPrintGroups(trim((string)($_GET['search'] ?? '')), 'PDF');
         $doiName = $this->teamName();
-        $giamDoc = 'Phạm Hồng Khanh';
-
+        $giamDoc = self::GIAM_DOC;
         require_once __DIR__ . '/../libs/tcpdf/tcpdf.php';
         $pdf = new TCPDF('L', 'mm', 'A4', true, 'UTF-8', false);
         $pdf->SetCreator('ISO System');
@@ -134,13 +168,236 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $pdf->SetAutoPageBreak(true, 12);
         $pdf->AddPage();
         $pdf->SetFont('dejavuserif', '', 8);
+        $this->drawPdfHeader($pdf);
 
         ob_start();
         require __DIR__ . '/../views/kehoachbaoduongdinhky/export_pdf_ke_hoach_nam_tiep.php';
         $html = ob_get_clean();
         $pdf->writeHTML($html, true, false, true, false, '');
+        $this->drawPdfFooter($pdf);
 
         $pdf->Output('Ke_hoach_bao_duong_' . $nam . '.pdf', 'I');
+        exit;
+    }
+
+    /**
+     * Hai dòng đầu trang, dòng thứ hai căn giữa theo dòng thứ nhất.
+     */
+    private function drawPdfHeader(TCPDF $pdf): void
+    {
+        $pdf->setCellPaddings(0, 0, 0, 0);
+        $pdf->SetFont('dejavuserif', 'B', 9);
+        $line1 = 'LIÊN DOANH VIỆT- NGA VIETSOVPETRO';
+        $width = $pdf->GetStringWidth($line1) + 2;
+        $pdf->Cell($width, 5, $line1, 0, 1, 'C');
+        $pdf->Cell($width, 5, 'XN ĐỊA VẬT LÝ GK', 0, 1, 'C');
+        $pdf->SetFont('dejavuserif', '', 8);
+    }
+
+    /**
+     * Vẽ phần chú thích ký hiệu và khối ký duyệt ở cuối PDF.
+     */
+    private function drawPdfFooter(TCPDF $pdf): void
+    {
+        $blockHeight = 52;
+        if ($pdf->GetY() + $blockHeight > $pdf->getPageHeight() - 12) {
+            $pdf->AddPage();
+        }
+        $pdf->SetLineWidth(0.3);
+        $pdf->SetDrawColor(0, 0, 0);
+        $pdf->SetTextColor(0, 0, 0);
+        $top = $pdf->GetY() + 4;
+        $boxX = 165;
+        $boxW = 22;
+        $boxH = 5;
+
+        $pdf->SetFont('dejavuserif', 'I', 8);
+        $pdf->SetXY(30, $top);
+        $pdf->Cell(25, $boxH, 'Chú thích:', 0, 0, 'L');
+        $pdf->Line(30, $top + $boxH - 0.8, 30 + $pdf->GetStringWidth('Chú thích:'), $top + $boxH - 0.8);
+
+        $legend = [
+            ['Bảo dưỡng nhỏ:', [255, 255, 0], 'TO', false],
+            ['Bảo dưỡng lớn:', [255, 192, 0], 'TP', false],
+            ['Đã thực hiện:', [255, 255, 0], '', true],
+            ['Không thực hiện:', [255, 255, 0], '', true],
+        ];
+        foreach ($legend as $i => [$label, $color, $mark, $crossed]) {
+            $y = $top + $i * $boxH;
+            $pdf->SetFont('dejavusans', '', 8);
+            $pdf->Text(100, $y + 1, '➢');
+            $pdf->SetFont('dejavuserif', '', 8);
+            $pdf->Text(105, $y + 1, $label);
+            $pdf->SetFillColor($color[0], $color[1], $color[2]);
+            $pdf->Rect($boxX, $y, $boxW, $boxH, 'DF');
+            if ($mark !== '') {
+                $pdf->SetXY($boxX, $y);
+                $pdf->Cell($boxW, $boxH, $mark, 0, 0, 'C');
+            }
+            if ($crossed) {
+                $pdf->Line($boxX, $y, $boxX + $boxW, $y + $boxH);
+                if ($i === 3) {
+                    $pdf->Line($boxX, $y + $boxH, $boxX + $boxW, $y);
+                }
+            }
+        }
+
+        $signY = $top + 4 * $boxH + 6;
+        $pdf->SetFont('dejavuserif', 'B', 12);
+        $pdf->SetXY(190, $signY);
+        $pdf->Cell(60, 5, 'Lãnh đạo bộ phận', 0, 2, 'C');
+        $pdf->SetFont('dejavuserif', '', 12);
+        $pdf->Cell(60, 5, '(Ký, ghi rõ họ tên)', 0, 0, 'C');
+
+        $visaY = $signY + 14;
+        $pdf->SetXY(15, $visaY);
+        $pdf->Cell(15, 4, 'VISA:', 0, 0, 'L');
+        $pdf->Line(15, $visaY + 3.4, 15 + $pdf->GetStringWidth('VISA:'), $visaY + 3.4);
+        $pdf->SetFont('dejavuserif', 'B', 12);
+        $pdf->SetXY(45, $visaY);
+        $pdf->Cell(50, 5, 'Xưởng SCTB ĐVL', 0, 2, 'C');
+        $pdf->SetFont('dejavuserif', '', 12);
+        $pdf->Cell(50, 5, '(Ký, ghi rõ họ tên)', 0, 0, 'C');
+    }
+
+    /**
+     * Xuất Word (.docx) cùng nội dung và bố cục khổ A4 ngang như bản PDF.
+     */
+    public function exportKeHoachWord(): void
+    {
+        $nam = self::NAM_KE_HOACH;
+        $groups = $this->buildPrintGroups(trim((string)($_GET['search'] ?? '')), 'Word');
+        $doiName = $this->teamName();
+
+        $center = ['alignment' => 'center', 'spaceAfter' => 0];
+        $left = ['alignment' => 'left', 'spaceAfter' => 0];
+        $bold = ['bold' => true];
+        $border = ['borderSize' => 4, 'borderColor' => '000000', 'valign' => 'center'];
+        $yellow = ['bgColor' => 'FFFF00'];
+
+        $word = new \PhpOffice\PhpWord\PhpWord();
+        $word->setDefaultFontName('Times New Roman');
+        $word->setDefaultFontSize(12);
+        $word->getSettings()->setThemeFontLang(new \PhpOffice\PhpWord\Style\Language('vi-VN'));
+        $section = $word->addSection([
+            'orientation' => 'landscape', 'pageSizeW' => 16838, 'pageSizeH' => 11906,
+            'marginLeft' => 680, 'marginRight' => 680, 'marginTop' => 850, 'marginBottom' => 680,
+        ]);
+
+        $head = $section->addTable();
+        foreach (['LIÊN DOANH VIỆT- NGA VIETSOVPETRO', 'XN ĐỊA VẬT LÝ GK'] as $line) {
+            $head->addRow();
+            $head->addCell(5200)->addText($line, $bold, $center);
+        }
+        $section->addTextBreak(1);
+        $section->addText('KẾ HOẠCH BẢO TRÌ BẢO DƯỠNG MÁY MÓC THIẾT BỊ NĂM ' . $nam, ['bold' => true, 'size' => 14], $center);
+        if ($doiName !== '') {
+            $section->addText($doiName, $bold, $center);
+        }
+        $section->addTextBreak(1);
+
+        $approve = $section->addTable();
+        $approve->addRow();
+        $approve->addCell(8900);
+        $cell = $approve->addCell(6578);
+        $cell->addText('Phê duyệt', [], $center);
+        $cell->addText('Giám đốc XN Địa Vật Lý GK', $bold, $center);
+        $cell->addTextBreak(5);
+        $cell->addText(self::GIAM_DOC, $bold, $center);
+        $section->addTextBreak(1);
+
+        $widths = ['stt' => 900, 'ten' => 2800, 'sn' => 1850, 'nam' => 1250, 'chinh' => 1550, 'phu' => 1550, 'q' => 930, 'note' => 1868];
+        $table = $section->addTable(['borderSize' => 4, 'borderColor' => '000000', 'cellMargin' => 50]);
+        $table->addRow(null, ['tblHeader' => true, 'cantSplit' => true]);
+        foreach (['stt' => 'STT', 'ten' => 'Tên thiết bị', 'sn' => 'Số S/N', 'nam' => 'Năm SX'] as $key => $label) {
+            $table->addCell($widths[$key], $border + ['vMerge' => 'restart'])->addText($label, $bold, $center);
+        }
+        $table->addCell($widths['chinh'] + $widths['phu'], $border + ['gridSpan' => 2])->addText('Thực hiện', $bold, $center);
+        $table->addCell($widths['q'] * 4, $border + ['gridSpan' => 4])->addText('Năm ' . $nam, $bold, $center);
+        $table->addCell($widths['note'], $border + ['vMerge' => 'restart'])->addText('Ghi chú', $bold, $center);
+
+        $table->addRow(null, ['tblHeader' => true, 'cantSplit' => true]);
+        foreach (['stt', 'ten', 'sn', 'nam'] as $key) {
+            $table->addCell($widths[$key], $border + ['vMerge' => 'continue']);
+        }
+        $table->addCell($widths['chinh'], $border)->addText('Chính', $bold, $center);
+        $table->addCell($widths['phu'], $border)->addText('Phụ trợ', $bold, $center);
+        for ($q = 1; $q <= 4; $q++) {
+            $table->addCell($widths['q'], $border)->addText('Quí ' . $q, $bold, $center);
+        }
+        $table->addCell($widths['note'], $border + ['vMerge' => 'continue']);
+
+        if (empty($groups)) {
+            $table->addRow();
+            $table->addCell(array_sum($widths) + $widths['q'] * 3, $border + ['gridSpan' => 11])
+                ->addText('Chưa có thiết bị nào được chọn quý.', [], $center);
+        }
+        $groupNo = 0;
+        foreach ($groups as $groupName => $items) {
+            $groupNo++;
+            $table->addRow(null, ['cantSplit' => true]);
+            $table->addCell($widths['stt'], $border)->addText((string)$groupNo, $bold, $center);
+            $table->addCell(array_sum($widths) + $widths['q'] * 3 - $widths['stt'], $border + ['gridSpan' => 10])
+                ->addText($groupName, $bold, $left);
+            foreach ($items as $i => $item) {
+                $table->addRow(null, ['cantSplit' => true]);
+                $table->addCell($widths['stt'], $border)->addText($groupNo . '.' . ($i + 1), [], $center);
+                $nameCell = $table->addCell($widths['ten'], $border);
+                $nameCell->addText($item['ten'], [], $left);
+                if ($item['mavt'] !== '') {
+                    $nameCell->addText($item['mavt'], [], $left);
+                }
+                $table->addCell($widths['sn'], $border)->addText($item['serial'], [], $center);
+                $table->addCell($widths['nam'], $border)->addText($item['year'], [], $center);
+                $table->addCell($widths['chinh'], $border)->addText($item['chinh'], [], $center);
+                $table->addCell($widths['phu'], $border)->addText($item['phu'], [], $center);
+                for ($q = 1; $q <= 4; $q++) {
+                    $mark = (string)($item['marks'][$q] ?? '');
+                    $table->addCell($widths['q'], $border + ($mark !== '' ? $yellow : []))->addText($mark, [], $center);
+                }
+                $table->addCell($widths['note'], $border)->addText($item['ghi_chu'], [], $left);
+            }
+        }
+
+        $section->addTextBreak(1);
+        $legend = $section->addTable();
+        $items = [
+            ['Bảo dưỡng nhỏ:', 'TO', 'FFFF00'],
+            ['Bảo dưỡng lớn:', 'TP', 'FFC000'],
+            ['Đã thực hiện:', '/', 'FFFF00'],
+            ['Không thực hiện:', 'X', 'FFFF00'],
+        ];
+        foreach ($items as $i => [$label, $mark, $fill]) {
+            $legend->addRow();
+            $legend->addCell(2400)->addText($i === 0 ? 'Chú thích:' : '', ['italic' => true, 'underline' => 'single'], $left);
+            $legend->addCell(1500);
+            $legend->addCell(3400)->addText('➢ ' . $label, [], $left);
+            $legend->addCell(1500, $border + ['bgColor' => $fill])->addText($mark, [], $center);
+        }
+        $section->addTextBreak(1);
+
+        $sign = $section->addTable();
+        $sign->addRow();
+        $sign->addCell(9000);
+        $leader = $sign->addCell(4500);
+        $leader->addText('Lãnh đạo bộ phận', $bold + ['size' => 12], $center);
+        $leader->addText('(Ký, ghi rõ họ tên)', ['size' => 12], $center);
+        $section->addTextBreak(2);
+        $visa = $section->addTable();
+        $visa->addRow();
+        $visa->addCell(1400)->addText('VISA:', ['underline' => 'single'], $left);
+        $unit = $visa->addCell(3200);
+        $unit->addText('Xưởng SCTB ĐVL', $bold + ['size' => 12], $center);
+        $unit->addText('(Ký, ghi rõ họ tên)', ['size' => 12], $center);
+
+        $filename = 'Ke_hoach_bao_duong_' . $nam . '.docx';
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Cache-Control: max-age=0');
+        \PhpOffice\PhpWord\IOFactory::createWriter($word, 'Word2007')->save('php://output');
         exit;
     }
 
@@ -348,11 +605,48 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         return $rows;
     }
 
+    private ?bool $nhomLoaiColumn = null;
+
+    /**
+     * Cột thietbi_iso.nhom_loai có thể chưa được thêm trên DB; khi đó bỏ qua nhóm loại thay vì làm hỏng trang.
+     */
+    private function hasNhomLoai(): bool
+    {
+        if ($this->nhomLoaiColumn === null) {
+            try {
+                $this->db->query('SELECT nhom_loai FROM thietbi_iso WHERE 1 = 0')->closeCursor();
+                $this->nhomLoaiColumn = true;
+            } catch (PDOException $e) {
+                $this->nhomLoaiColumn = false;
+            }
+        }
+        return $this->nhomLoaiColumn;
+    }
+
+    private function loadNhomLoaiOptions(?string $unit = null): array
+    {
+        $madv = $unit ?? $this->getUserMadv();
+        if ($madv === '' || !$this->hasNhomLoai()) {
+            return [];
+        }
+        $stmt = $this->db->prepare(
+            "SELECT DISTINCT TRIM(nhom_loai) FROM thietbi_iso
+             WHERE TRIM(madv) = :madv AND nhom_loai IS NOT NULL AND TRIM(nhom_loai) <> ''
+             ORDER BY 1"
+        );
+        $stmt->execute([':madv' => $madv]);
+        return $stmt->fetchAll(PDO::FETCH_COLUMN);
+    }
+
     private function fetchPlans(int $nam, string $search): array
     {
+        $nhomLoai = $this->hasNhomLoai()
+            ? ', (SELECT t.nhom_loai FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS nhom_loai'
+            : '';
         $sql = 'SELECT k.*, (SELECT t.ngayktsd FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS ngayktsd,
-                       (SELECT t.homay FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS homay,
-                       (SELECT t.mamay FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS mamay
+                       (SELECT t.mamay FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS mamay,
+                       (SELECT t.mavt FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS mavt'
+                . $nhomLoai . '
                 FROM ke_hoach_bao_duong_dinh_ky_iso k WHERE k.nam = :nam';
         $params = [':nam' => $nam];
         $this->applyDonViFilter($sql, $params, 'k');
@@ -367,24 +661,10 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    private function loadHoMayOptions(?string $unit = null): array
-    {
-        $madv = $unit ?? $this->getUserMadv();
-        if ($madv === '') {
-            return [];
-        }
-        $stmt = $this->db->prepare(
-            "SELECT DISTINCT ten_homay FROM homay_iso
-             WHERE TRIM(donvi) = :madv AND ten_homay IS NOT NULL AND TRIM(ten_homay) <> ''
-             ORDER BY ten_homay"
-        );
-        $stmt->execute([':madv' => $madv]);
-        return $stmt->fetchAll(PDO::FETCH_COLUMN);
-    }
-
     private function findEditableDevice(int $id, bool $lock = false): ?array
     {
-        $sql = 'SELECT stt, mavt, tenvt, somay, model, homay, madv, ngayktsd, mamay FROM thietbi_iso WHERE stt = :id';
+        $columns = 'stt, mavt, tenvt, somay, model, madv, ngayktsd, mamay' . ($this->hasNhomLoai() ? ', nhom_loai' : '');
+        $sql = 'SELECT ' . $columns . ' FROM thietbi_iso WHERE stt = :id';
         $params = [':id' => $id];
         if (!$this->isAdmin()) {
             $scope = $this->getMadvScope();
@@ -419,7 +699,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             }
             $this->jsonResponse([
                 'success' => true, 'device' => $device,
-                'homay_options' => $this->loadHoMayOptions(trim((string)$device['madv'])),
+                'nhom_loai_options' => $this->loadNhomLoaiOptions(trim((string)$device['madv'])),
+                'has_nhom_loai' => $this->hasNhomLoai(),
             ]);
         } catch (Exception $e) {
             error_log('Error in getDevice: ' . $e->getMessage());
@@ -462,24 +743,22 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
 
     private function updateDeviceDetails(array $device, array $input): array
     {
-        foreach (['tenvt', 'somay', 'homay', 'mamay', 'nam_sx'] as $field) {
+        foreach (['tenvt', 'somay', 'mamay', 'nam_sx'] as $field) {
             if (!isset($input[$field]) || !is_string($input[$field])) {
                 throw new InvalidArgumentException('Dữ liệu thiết bị không hợp lệ');
             }
         }
         $ten = trim($input['tenvt']);
         $serial = trim($input['somay']);
-        $hoMay = trim($input['homay']);
         $maMay = trim($input['mamay']);
+        $hasNhomLoai = $this->hasNhomLoai() && isset($input['nhom_loai']) && is_string($input['nhom_loai']);
+        $nhomLoai = $hasNhomLoai ? trim($input['nhom_loai']) : '';
         if ($maMay === '') {
             $maMay = implode('-', array_filter([trim((string)$device['mavt']), trim((string)$device['model']), $serial], static fn($p) => $p !== ''));
         }
-        if ($ten === '' || mb_strlen($ten) > 255 || mb_strlen($serial) > 100 || mb_strlen($hoMay) > 100 || mb_strlen($maMay) > 255) {
+        if ($ten === '' || mb_strlen($ten) > 255 || mb_strlen($serial) > 100 || mb_strlen($maMay) > 255
+            || mb_strlen($nhomLoai) > self::NHOM_LOAI_MAX) {
             throw new InvalidArgumentException('Tên thiết bị không được trống hoặc dữ liệu quá dài');
-        }
-        if ($hoMay !== '' && $hoMay !== (string)$device['homay']
-            && !in_array($hoMay, $this->loadHoMayOptions(trim((string)$device['madv'])), true)) {
-            throw new InvalidArgumentException('Họ máy không thuộc đơn vị của thiết bị');
         }
         $ngay = $this->parseManufacturingYear($input['nam_sx']);
         $currentDate = $device['ngayktsd'];
@@ -495,8 +774,12 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
                 throw new InvalidArgumentException('Mã vật tư, model và S/N đã thuộc thiết bị khác');
             }
         }
-        $sql = 'UPDATE thietbi_iso SET tenvt = :ten, somay = :serial, homay = :homay, mamay = :mamay';
-        $params = [':ten' => $ten, ':serial' => $serial, ':homay' => $hoMay, ':mamay' => $maMay, ':id' => $device['stt']];
+        $sql = 'UPDATE thietbi_iso SET tenvt = :ten, somay = :serial, mamay = :mamay';
+        $params = [':ten' => $ten, ':serial' => $serial, ':mamay' => $maMay, ':id' => $device['stt']];
+        if ($hasNhomLoai) {
+            $sql .= ', nhom_loai = :nhom_loai';
+            $params[':nhom_loai'] = $nhomLoai;
+        }
         if ($ngay !== $currentDate) {
             $sql .= ', ngayktsd = :ngay';
             $params[':ngay'] = $ngay;
@@ -505,7 +788,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $stmt->execute($params);
         $updated = $this->findEditableDevice((int)$device['stt']);
         if ($updated === null || $updated['tenvt'] !== $ten || $updated['somay'] !== $serial
-            || $updated['homay'] !== $hoMay || $updated['mamay'] !== $maMay || $updated['ngayktsd'] !== $ngay) {
+            || $updated['mamay'] !== $maMay || $updated['ngayktsd'] !== $ngay
+            || ($hasNhomLoai && (string)$updated['nhom_loai'] !== $nhomLoai)) {
             throw new InvalidArgumentException('Dữ liệu thiết bị không lưu được đầy đủ; vui lòng kiểm tra độ dài và năm');
         }
         return $updated;
@@ -537,8 +821,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $input = $this->readJsonInput();
         $ten = trim((string)($input['ten_thietbi'] ?? ''));
         $serial = trim((string)($input['so_serial'] ?? ''));
-        $hoMay = trim((string)($input['homay'] ?? ''));
         $maMay = trim((string)($input['mamay'] ?? ''));
+        $nhomLoai = $this->hasNhomLoai() ? trim((string)($input['nhom_loai'] ?? '')) : '';
         try {
             $ngayKtsd = $this->parseManufacturingYear($input['nam_sx'] ?? null);
         } catch (InvalidArgumentException $e) {
@@ -552,27 +836,24 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         if ($ten === '') {
             $this->jsonResponse(['success' => false, 'message' => 'Vui lòng nhập tên thiết bị'], 422);
         }
-        if (mb_strlen($ten) > 255 || mb_strlen($serial) > 100 || mb_strlen($hoMay) > 100 || mb_strlen($maMay) > 255
-            || mb_strlen($chinh) > 50 || mb_strlen($phu) > 50
+        if (mb_strlen($ten) > 255 || mb_strlen($serial) > 100 || mb_strlen($maMay) > 255
+            || mb_strlen($chinh) > 50 || mb_strlen($phu) > 50 || mb_strlen($nhomLoai) > self::NHOM_LOAI_MAX
             || mb_strlen($ghiChu) > self::GHI_CHU_MAX) {
             $this->jsonResponse(['success' => false, 'message' => 'Dữ liệu nhập quá dài'], 422);
         }
 
         try {
-            if ($hoMay !== '' && !in_array($hoMay, $this->loadHoMayOptions(), true)) {
-                $this->jsonResponse(['success' => false, 'message' => 'Họ máy không thuộc đơn vị của tài khoản'], 422);
-            }
             $thietbiId = $this->findThietbiId($ten, $serial);
             $deviceExistsElsewhere = $thietbiId === null && !$this->isAdmin()
                 && $this->findThietbiId($ten, $serial, false) !== null;
             if ($deviceExistsElsewhere) {
                 $this->jsonResponse(['success' => false, 'message' => 'Thiết bị trùng tên + S/N đã thuộc đơn vị khác'], 409);
             }
-            if ($thietbiId !== null && ($hoMay !== '' || $maMay !== '')) {
+            if ($thietbiId !== null && ($maMay !== '' || $nhomLoai !== '')) {
                 $stmt = $this->db->prepare('SELECT madv FROM thietbi_iso WHERE stt = :stt');
                 $stmt->execute([':stt' => $thietbiId]);
                 if (trim((string)$stmt->fetchColumn()) !== $this->getUserMadv()) {
-                    $this->jsonResponse(['success' => false, 'message' => 'Không thể sửa họ máy hoặc mã máy của thiết bị thuộc đơn vị khác'], 422);
+                    $this->jsonResponse(['success' => false, 'message' => 'Không thể sửa thông tin thiết bị thuộc đơn vị khác'], 422);
                 }
             }
 
@@ -598,15 +879,15 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             $deviceCreated = false;
             $this->db->beginTransaction();
             if ($thietbiId === null && $madv !== '') {
-                $thietbiId = $this->createDevice($ten, $serial, $madv, $ngayKtsd ?? '1970-01-01', $hoMay, $maMay);
+                $thietbiId = $this->createDevice($ten, $serial, $madv, $ngayKtsd ?? '1970-01-01', $maMay);
                 $deviceCreated = true;
             } elseif ($thietbiId !== null && $ngayKtsd !== null) {
                 $stmt = $this->db->prepare('UPDATE thietbi_iso SET ngayktsd = :ngayktsd WHERE stt = :stt');
                 $stmt->execute([':ngayktsd' => $ngayKtsd, ':stt' => $thietbiId]);
             }
-            if (!$deviceCreated && $thietbiId !== null && $hoMay !== '') {
-                $stmt = $this->db->prepare('UPDATE thietbi_iso SET homay = :homay WHERE stt = :stt');
-                $stmt->execute([':homay' => $hoMay, ':stt' => $thietbiId]);
+            if ($thietbiId !== null && $nhomLoai !== '') {
+                $stmt = $this->db->prepare('UPDATE thietbi_iso SET nhom_loai = :nhom_loai WHERE stt = :stt');
+                $stmt->execute([':nhom_loai' => $nhomLoai, ':stt' => $thietbiId]);
             }
             if (!$deviceCreated && $thietbiId !== null && $maMay !== '') {
                 $this->updateMachineCode($thietbiId, $maMay);
@@ -620,7 +901,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             logBaoDuongActivity($this->db, 'INSERT', $newId, null, [
                 'operation' => 'plan_next_year_add_row', 'nam' => self::NAM_KE_HOACH,
                 'ten_thietbi' => $ten, 'so_serial' => $serial, 'thietbi_id' => $thietbiId,
-                'device_created' => $deviceCreated, 'ngayktsd' => $ngayKtsd, 'homay' => $hoMay, 'mamay' => $maMay,
+                'device_created' => $deviceCreated, 'ngayktsd' => $ngayKtsd, 'mamay' => $maMay,
             ]);
             $this->jsonResponse(['success' => true, 'plan_id' => $newId, 'device_created' => $deviceCreated]);
         } catch (InvalidArgumentException $e) {
@@ -703,7 +984,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
      * Tạo thiết bị mới trong thietbi_iso (cùng cách các script import kế hoạch): mavt lấy theo tên,
      * thêm hậu tố nếu trùng khóa (mavt, somay, model).
      */
-    private function createDevice(string $ten, string $serial, string $madv, string $ngayKtsd, string $hoMay, string $maMay = ''): int
+    private function createDevice(string $ten, string $serial, string $madv, string $ngayKtsd, string $maMay = ''): int
     {
         $lengths = [];
         foreach (['mavt', 'tenvt', 'somay', 'mamay'] as $column) {
@@ -739,7 +1020,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         );
         $stmt->execute([
             ':mavt' => $mavt, ':tenvt' => $tenvt, ':somay' => $somay, ':model' => '',
-            ':homay' => $hoMay, ':dienap' => '', ':thongtincb' => '', ':loaidau' => '', ':mucdau' => '',
+            ':homay' => '', ':dienap' => '', ':thongtincb' => '', ':loaidau' => '', ':mucdau' => '',
             ':madv' => $madv, ':bdtime' => 0, ':ngayktsd' => $ngayKtsd, ':tlkt' => '', ':hosomay' => '',
             ':mamay' => $maMay !== '' ? $maMay
                 : $fit(implode('-', array_filter([$mavt, $somay], static fn($p) => $p !== '')), $lengths['mamay']),

@@ -52,17 +52,17 @@ final class KeHoachNamTiepEditDeviceTest extends TestCase
     {
         $device = $this->callController('findEditableDevice', 10);
         $result = $this->callController('updateDeviceDetails', $device, [
-            'tenvt' => 'Tên mới', 'somay' => 'S4', 'homay' => 'Trạm thử vỉa', 'mamay' => 'MM-10', 'nam_sx' => '2020',
+            'tenvt' => 'Tên mới', 'somay' => 'S4', 'mamay' => 'MM-10', 'nam_sx' => '2020',
         ]);
         self::assertSame('Tên mới', $result['tenvt']);
         self::assertSame('S4', $result['somay']);
         self::assertSame('MM-10', $result['mamay']);
-        self::assertSame('Trạm thử vỉa', $result['homay']);
+        self::assertSame('Cũ', $this->db->query('SELECT homay FROM thietbi_iso WHERE stt = 10')->fetchColumn());
         self::assertSame('2020-07-12', $result['ngayktsd']);
         self::assertSame(['Tên kế hoạch', 'S1'], $this->db->query('SELECT ten_thietbi, so_serial FROM ke_hoach_bao_duong_dinh_ky_iso')->fetch(PDO::FETCH_NUM));
 
         $result = $this->callController('updateDeviceDetails', $result, [
-            'tenvt' => 'Tên mới', 'somay' => 'S4', 'homay' => 'Trạm thử vỉa', 'mamay' => 'MM-10', 'nam_sx' => '2021',
+            'tenvt' => 'Tên mới', 'somay' => 'S4', 'mamay' => 'MM-10', 'nam_sx' => '2021',
         ]);
         self::assertSame('2021-01-01', $result['ngayktsd']);
     }
@@ -71,7 +71,7 @@ final class KeHoachNamTiepEditDeviceTest extends TestCase
     {
         $device = $this->callController('findEditableDevice', 10);
         $result = $this->callController('updateDeviceDetails', $device, [
-            'tenvt' => 'Tên cũ', 'somay' => 'S9', 'homay' => 'Cũ', 'mamay' => '  ', 'nam_sx' => '',
+            'tenvt' => 'Tên cũ', 'somay' => 'S9', 'mamay' => '  ', 'nam_sx' => '',
         ]);
         self::assertSame('A-S9', $result['mamay']);
     }
@@ -91,10 +91,36 @@ final class KeHoachNamTiepEditDeviceTest extends TestCase
         self::assertNull($this->callController('findEditableDevice', 12));
     }
 
+    public function testNhomLoaiIsSavedWhenColumnExistsAndIgnoredWhenMissing(): void
+    {
+        $base = ['tenvt' => 'Tên cũ', 'somay' => 'S1', 'mamay' => 'A-S1', 'nam_sx' => '', 'nhom_loai' => 'Vỏ trạm tời'];
+        $device = $this->callController('findEditableDevice', 10);
+        self::assertArrayNotHasKey('nhom_loai', $device);
+        $result = $this->callController('updateDeviceDetails', $device, $base);
+        self::assertArrayNotHasKey('nhom_loai', $result);
+
+        $this->db->exec('ALTER TABLE thietbi_iso ADD COLUMN nhom_loai TEXT');
+        $this->setNhomLoaiColumnCache(null);
+        $device = $this->callController('findEditableDevice', 10);
+        $result = $this->callController('updateDeviceDetails', $device, $base);
+        self::assertSame('Vỏ trạm tời', $result['nhom_loai']);
+        self::assertSame(['Vỏ trạm tời'], $this->callController('loadNhomLoaiOptions'));
+
+        $result = $this->callController('updateDeviceDetails', $result, ['nhom_loai' => '  '] + $base);
+        self::assertSame('', (string)$result['nhom_loai']);
+    }
+
+    private function setNhomLoaiColumnCache(?bool $value): void
+    {
+        $property = new ReflectionProperty(KeHoachBaoDuongNamTiepController::class, 'nhomLoaiColumn');
+        $property->setAccessible(true);
+        $property->setValue($this->controller, $value);
+    }
+
     public function testBlankYearKeepsExistingDateAndInvalidYearIsRejected(): void
     {
         $device = $this->callController('findEditableDevice', 10);
-        $input = ['tenvt' => 'Tên cũ', 'somay' => 'S1', 'homay' => 'Cũ', 'mamay' => 'A-S1', 'nam_sx' => ''];
+        $input = ['tenvt' => 'Tên cũ', 'somay' => 'S1', 'mamay' => 'A-S1', 'nam_sx' => ''];
         $result = $this->callController('updateDeviceDetails', $device, $input);
         self::assertSame('2020-07-12', $result['ngayktsd']);
         $input['nam_sx'] = '20x0';
@@ -107,16 +133,18 @@ final class KeHoachNamTiepEditDeviceTest extends TestCase
         $device = $this->callController('findEditableDevice', 10);
         $this->expectException(InvalidArgumentException::class);
         $this->callController('updateDeviceDetails', $device, [
-            'tenvt' => 'Tên cũ', 'somay' => 'S2', 'homay' => 'Cũ', 'mamay' => 'A-S1', 'nam_sx' => '',
+            'tenvt' => 'Tên cũ', 'somay' => 'S2', 'mamay' => 'A-S1', 'nam_sx' => '',
         ]);
     }
 
-    public function testFamilyFromAnotherUnitIsRejected(): void
+    public function testFamilyFieldIsNotRequiredForDeviceEdits(): void
     {
         $device = $this->callController('findEditableDevice', 10);
-        $this->expectException(InvalidArgumentException::class);
-        $this->callController('updateDeviceDetails', $device, [
-            'tenvt' => 'Tên cũ', 'somay' => 'S1', 'homay' => 'Khác', 'mamay' => 'A-S1', 'nam_sx' => '',
+        self::assertArrayNotHasKey('homay', $device);
+        $result = $this->callController('updateDeviceDetails', $device, [
+            'tenvt' => 'Tên cũ', 'somay' => 'S1', 'mamay' => 'A-S1', 'nam_sx' => '',
         ]);
+        self::assertSame('Cũ', $this->db->query('SELECT homay FROM thietbi_iso WHERE stt = 10')->fetchColumn());
+        self::assertArrayNotHasKey('homay', $result);
     }
 }
