@@ -173,7 +173,7 @@ $devices = $detail['devices'];
                         <th class="px-2 md:px-4 py-2 border">Mã QL</th>
                         <th class="px-2 md:px-4 py-2 border">Mã VT</th>
                         <th class="px-2 md:px-4 py-2 border">Tên thiết bị</th>
-                        <th class="px-2 md:px-4 py-2 border hidden md:table-cell">Số máy</th>
+                        <th class="px-2 md:px-4 py-2 border">Số máy</th>
                         <th class="px-2 md:px-4 py-2 border hidden lg:table-cell">Model</th>
                         <th class="px-2 md:px-4 py-2 border hidden xl:table-cell">BDDK</th>
                         <th class="px-2 md:px-4 py-2 border hidden xl:table-cell">HC/KĐ</th>
@@ -193,7 +193,7 @@ $devices = $detail['devices'];
                             </td>
                             <td class="px-2 md:px-4 py-2 border"><?php echo htmlspecialchars($device['mavt']); ?></td>
                             <td class="px-2 md:px-4 py-2 border"><?php echo htmlspecialchars($device['tenvt'] ?? ''); ?></td>
-                            <td class="px-2 md:px-4 py-2 border hidden md:table-cell"><?php echo htmlspecialchars($device['somay']); ?></td>
+                            <td class="px-2 md:px-4 py-2 border"><?php echo htmlspecialchars($device['somay']); ?></td>
                             <td class="px-2 md:px-4 py-2 border hidden lg:table-cell"><?php echo htmlspecialchars($device['model']); ?></td>
                             <td class="px-2 md:px-4 py-2 border text-center hidden xl:table-cell">
                                 <?php if (!empty($device['bddk_quarters'])): ?>

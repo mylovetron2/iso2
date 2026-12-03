@@ -41,6 +41,8 @@ use PhpOffice\PhpSpreadsheet\Style\Fill;
 // Database connection
 require_once __DIR__ . '/config/database.php';
 $db = getDBConnection();
+require_once __DIR__ . '/includes/kehoach_nam.php';
+$nam = kehoachResolveYear($_GET['nam'] ?? null, kehoachPlanYears($db));
 
 // Lấy filters
 $search = $_GET['search'] ?? '';
@@ -66,7 +68,7 @@ if ($loaitb === '1-5') {
 }
 
 if ($bophansh === '__dvl_tonghop__') {
-    $where[] = "t.bophansh IN ('CNC', 'TH', 'DVLTH')";
+    $where[] = "t.bophansh IN ('CNC', 'TH', 'DVLTH', 'ĐVLTH')";
 } elseif ($bophansh) {
     $where[] = "t.bophansh = :bophansh";
     $params[':bophansh'] = $bophansh;
@@ -89,10 +91,10 @@ $sql = "SELECT t.*,
         GROUP_CONCAT(DISTINCT MONTH(h.ngayhc) ORDER BY h.ngayhc) as inspected_months,
         COUNT(DISTINCT h.stt) as inspection_count
         FROM thietbihckd_iso t
-        INNER JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = 2026
+        INNER JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = $nam
         LEFT JOIN hosohckd_iso h ON (h.thietbi_stt = t.stt
             OR (h.thietbi_stt IS NULL AND h.tenmay = t.mavattu))
-            AND YEAR(h.ngayhc) = 2026
+            AND YEAR(h.ngayhc) = $nam
         WHERE $whereClause
         GROUP BY t.stt
         $havingClause
@@ -126,7 +128,7 @@ if (file_exists($logoPath)) {
 
 // Header
 $sheet->mergeCells('A1:T1');
-$sheet->setCellValue('A1', "DANH MỤC THIẾT BỊ, MẪU CHUẨN/VẬT CHUẨN\nYÊU CẦU HIỆU CHUẨN/KIỂM ĐỊNH, KIỂM TRA\n\n\n\nNăm 2026\n\nXí Nghiệp Địa Vật Lý Giếng Khoan");
+$sheet->setCellValue('A1', "DANH MỤC THIẾT BỊ, MẪU CHUẨN/VẬT CHUẨN\nYÊU CẦU HIỆU CHUẨN/KIỂM ĐỊNH, KIỂM TRA\n\n\n\nNăm {$nam}\n\nXí Nghiệp Địa Vật Lý Giếng Khoan");
 $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(12);
 $sheet->getStyle('A1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER)->setWrapText(true);
 $sheet->getRowDimension(1)->setRowHeight(120);
@@ -372,7 +374,7 @@ for ($i = 2; $i < $row; $i++) {
 }
 
 // Set filename
-$filename = 'Ke_hoach_kiem_dinh_2026_' . date('Ymd_His') . '.xlsx';
+$filename = 'Ke_hoach_kiem_dinh_' . $nam . '_' . date('Ymd_His') . '.xlsx';
 
 // Output
 header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

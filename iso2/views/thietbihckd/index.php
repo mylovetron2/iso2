@@ -59,10 +59,13 @@ require_once __DIR__ . '/../layouts/header.php';
             
             <select name="loaitb" class="border rounded px-3 py-2 text-sm md:text-base">
                 <option value="">Tất cả loại thiết bị</option>
-                <?php foreach ($loaiTBList as $lt): ?>
+                <?php
+                require_once __DIR__ . '/../../includes/loai_thietbi.php';
+                $loaiTBOptions = getLoaiThietBiOptions(getDBConnection());
+                foreach ($loaiTBList as $lt): ?>
                     <option value="<?php echo htmlspecialchars($lt); ?>" 
                             <?php echo (isset($_GET['loaitb']) && $_GET['loaitb'] == $lt) ? 'selected' : ''; ?>>
-                        <?php echo htmlspecialchars($lt); ?>
+                        <?php echo htmlspecialchars(loaiThietBiLabel($lt, $loaiTBOptions)); ?>
                     </option>
                 <?php endforeach; ?>
             </select>

@@ -6,12 +6,13 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/constants.php';
+require_once __DIR__ . '/includes/kehoach_nam.php';
 requireAuth();
 
 try {
     $db = getDBConnection();
     
-    $nam = 2026; // Năm cố định
+    $nam = kehoachResolveYear($_GET['nam'] ?? null, kehoachPlanYears($db));
     $search = $_GET['search'] ?? '';
     $quy = $_GET['quy'] ?? ''; // Lọc theo quý
     $loaitb = $_GET['loaitb'] ?? '';
@@ -37,10 +38,10 @@ try {
             GROUP_CONCAT(DISTINCT MONTH(h.ngayhc) ORDER BY h.ngayhc) as inspected_months,
             COUNT(DISTINCT h.stt) as inspection_count
             FROM thietbihckd_iso t
-            LEFT JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = 2026
+            LEFT JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = " . (int)$nam . "
             LEFT JOIN hosohckd_iso h ON (h.thietbi_stt = t.stt
                 OR (h.thietbi_stt IS NULL AND h.tenmay = t.mavattu))
-                AND YEAR(h.ngayhc) = 2026
+                AND YEAR(h.ngayhc) = " . (int)$nam . "
             WHERE 1=1";
     
     $params = [];
@@ -200,7 +201,7 @@ try {
     
     $pdf->SetCreator('ISO System');
     $pdf->SetAuthor('ISO System');
-    $pdf->SetTitle('Báo cáo Thống kê Kiểm định Thiết bị 2026');
+    $pdf->SetTitle('Báo cáo Thống kê Kiểm định Thiết bị ' . $nam);
     
     $pdf->setPrintHeader(false);
     $pdf->setPrintFooter(false);
@@ -214,7 +215,7 @@ try {
     ob_start();
     ?>
     <div style="text-align: center; margin-bottom: 20px;">
-        <h2 style="font-size: 16pt; font-weight: bold; color: #1e40af; margin: 0;">BÁO CÁO THỐNG KÊ KIỂM ĐỊNH THIẾT BỊ 2026</h2>
+        <h2 style="font-size: 16pt; font-weight: bold; color: #1e40af; margin: 0;">BÁO CÁO THỐNG KÊ KIỂM ĐỊNH THIẾT BỊ <?php echo $nam; ?></h2>
         <p style="font-size: 10pt; font-style: italic; margin: 10px 0;">Ngày xuất: <?php echo date('d/m/Y H:i'); ?></p>
         <?php if (!empty($quy)): ?>
             <p style="font-size: 11pt; font-weight: bold; color: #2563eb;">Quý <?php echo $quy; ?></p>
@@ -411,7 +412,7 @@ try {
         outputEquipmentList($pdf, 'CHUA HOAN THANH', $statistics['chua_hoan_thanh'], [220, 38, 38]);
     }
     
-    $filename = 'ThongKe_KiemDinh_2026';
+    $filename = 'ThongKe_KiemDinh_' . $nam;
     if (!empty($quy)) {
         $filename .= '_Quy' . $quy;
     }

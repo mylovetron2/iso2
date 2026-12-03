@@ -28,8 +28,8 @@ function resizeKehoachImage(string $path, string $extension): void
     try {
         // Apply camera orientation before dropping EXIF during re-encoding.
         if (in_array($extension, ['jpg', 'jpeg'], true) && function_exists('exif_read_data')) {
-            $exif = exif_read_data($path);
-            $orientation = (int)($exif['Orientation'] ?? 1);
+            $exif = @exif_read_data($path);
+                        $orientation = is_array($exif) ? (int)($exif['Orientation'] ?? 1) : 1;
             if (in_array($orientation, [2, 4, 5, 7], true)) {
                 if (!imageflip($source, IMG_FLIP_HORIZONTAL)) {
                     throw new RuntimeException('Không chỉnh được hướng ảnh.');

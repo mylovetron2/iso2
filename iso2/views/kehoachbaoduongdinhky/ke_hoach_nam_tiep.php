@@ -134,9 +134,17 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
            class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm">
             <i class="fas fa-file-pdf mr-1"></i> In PDF
         </a>
+        <a href="kehoachbaoduong2027.php?action=exportPdfMauMoi&search=<?php echo urlencode($search); ?>" target="_blank" rel="noopener"
+           class="bg-red-700 hover:bg-red-800 text-white px-3 py-1 rounded text-sm">
+            <i class="fas fa-file-pdf mr-1"></i> In PDF mẫu mới
+        </a>
         <a href="kehoachbaoduong2027.php?action=exportWord&search=<?php echo urlencode($search); ?>"
            class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1 rounded text-sm">
             <i class="fas fa-file-word mr-1"></i> In Word
+        </a>
+        <a href="kehoachbaoduong2027.php?action=exportWordMauMoi&search=<?php echo urlencode($search); ?>"
+           class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1 rounded text-sm">
+            <i class="fas fa-file-word mr-1"></i> In Word mẫu mới
         </a>
         <?php if (!$canEdit): ?>
             <span class="text-red-600 font-semibold">Bạn chỉ có quyền xem.</span>
@@ -150,7 +158,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 lần 2 <strong class="rounded px-1 text-white" style="background:#ea580c">TP – Bảo dưỡng lớn</strong>,
                 lần 3 bỏ chọn.
             </p>
-            <p>Quý đã có tích năm <?php echo (int)$namThamKhao; ?> được chọn sẵn (viền nét đứt = chưa lưu).</p>
+            <p>Quý có kế hoạch năm <?php echo (int)$namThamKhao; ?> được chọn sẵn cho năm <?php echo (int)$namKeHoach; ?> (viền nét đứt = chưa lưu).</p>
         </div>
     </div>
     <p id="add-row-status" role="status" class="mb-2 text-sm text-gray-700"></p>

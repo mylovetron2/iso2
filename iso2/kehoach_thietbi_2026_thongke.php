@@ -7,12 +7,13 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config/constants.php';
+require_once __DIR__ . '/includes/kehoach_nam.php';
 requireAuth();
 
 try {
     $db = getDBConnection();
     
-    $nam = 2026; // Năm cố định
+    $nam = kehoachResolveYear($_GET['nam'] ?? null, kehoachPlanYears($db));
     $search = $_GET['search'] ?? '';
     $quy = $_GET['quy'] ?? ''; // Lọc theo quý
     $loaitb = $_GET['loaitb'] ?? '';
@@ -38,10 +39,10 @@ try {
             GROUP_CONCAT(DISTINCT MONTH(h.ngayhc) ORDER BY h.ngayhc) as inspected_months,
             COUNT(DISTINCT h.stt) as inspection_count
             FROM thietbihckd_iso t
-            LEFT JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = 2026
+            LEFT JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = " . (int)$nam . "
             LEFT JOIN hosohckd_iso h ON (h.thietbi_stt = t.stt
                 OR (h.thietbi_stt IS NULL AND h.tenmay = t.mavattu))
-                AND YEAR(h.ngayhc) = 2026
+                AND YEAR(h.ngayhc) = " . (int)$nam . "
             WHERE 1=1";
     
     $params = [];
@@ -226,13 +227,13 @@ try {
     $loaiTBList = $db->query("SELECT DISTINCT loaitb FROM thietbihckd_iso WHERE loaitb != '' ORDER BY loaitb")->fetchAll(PDO::FETCH_COLUMN);
     $boPhanList = $db->query("SELECT DISTINCT bophansh FROM thietbihckd_iso WHERE bophansh != '' ORDER BY bophansh")->fetchAll(PDO::FETCH_COLUMN);
     
-    $title = 'Thống kê Kiểm định Thiết bị 2026';
+    $title = 'Thống kê Kiểm định Thiết bị ' . $nam;
     require_once __DIR__ . '/views/layouts/header.php';
     
 } catch (Exception $e) {
     error_log("Error in kehoach_thietbi_2026_thongke.php: " . $e->getMessage());
     $_SESSION['error'] = 'Có lỗi xảy ra khi tải thống kê';
-    header('Location: /iso2/kehoach_thietbi_2026.php');
+    header('Location: /iso2/kehoach_thietbi_2026.php?nam=' . (int)($nam ?? 0));
     exit;
 }
 ?>
@@ -240,13 +241,13 @@ try {
 <div class="max-w-7xl mx-auto bg-white rounded-lg shadow-md p-4 md:p-6">
     <div class="flex items-center justify-between mb-6">
         <h1 class="text-xl md:text-2xl font-bold flex items-center">
-            <i class="fas fa-chart-bar mr-2 text-blue-600"></i> Thống kê Kiểm định Thiết bị 2026
+            <i class="fas fa-chart-bar mr-2 text-blue-600"></i> Thống kê Kiểm định Thiết bị <?php echo $nam; ?>
         </h1>
         
         <div class="flex items-center gap-4">
             <!-- Export PDF Button -->
             <a href="kehoach_thietbi_2026_thongke_pdf.php?<?php 
-                $params = [];
+                $params = ['nam=' . $nam];
                 if (!empty($search)) $params[] = 'search=' . urlencode($search);
                 if (!empty($quy)) $params[] = 'quy=' . urlencode($quy);
                 if (!empty($loaitb)) $params[] = 'loaitb=' . urlencode($loaitb);
@@ -259,7 +260,7 @@ try {
             </a>
             
             <!-- Back Button -->
-            <a href="/iso2/kehoach_thietbi_2026.php" 
+            <a href="/iso2/kehoach_thietbi_2026.php?nam=<?php echo $nam; ?>" 
                class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded flex items-center gap-2 text-sm">
                 <i class="fas fa-arrow-left"></i> Quay lại
             </a>
@@ -268,6 +269,7 @@ try {
 
     <!-- Filter Form -->
     <form method="GET" class="bg-gray-50 p-4 rounded-lg mb-6 border">
+        <input type="hidden" name="nam" value="<?php echo $nam; ?>">
         <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">
@@ -327,7 +329,7 @@ try {
                 <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded flex-1">
                     <i class="fas fa-filter mr-1"></i> Lọc
                 </button>
-                <a href="kehoach_thietbi_2026_thongke.php" 
+                <a href="kehoach_thietbi_2026_thongke.php?nam=<?php echo $nam; ?>" 
                    class="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded">
                     <i class="fas fa-redo"></i>
                 </a>
@@ -374,7 +376,7 @@ try {
             <?php endif; ?>
         </div>
         
-        <a href="kehoach_thietbi_2026_thongke.php" 
+        <a href="kehoach_thietbi_2026_thongke.php?nam=<?php echo $nam; ?>" 
            class="text-blue-600 hover:text-blue-800 font-semibold text-sm whitespace-nowrap">
             <i class="fas fa-times-circle mr-1"></i>Xóa bộ lọc
         </a>
@@ -421,13 +423,13 @@ try {
             <div class="bg-blue-50 border-l-4 border-blue-500 p-4 rounded">
                 <div class="text-sm text-gray-600">Tổng thiết bị</div>
                 <div class="text-2xl font-bold text-blue-700"><?php echo $summary['total_plans']; ?></div>
-                <div class="text-xs text-gray-500 mt-1">Thiết bị có kế hoạch năm 2026</div>
+                <div class="text-xs text-gray-500 mt-1">Thiết bị có kế hoạch năm <?php echo $nam; ?></div>
             </div>
             
             <div class="bg-green-50 border-l-4 border-green-500 p-4 rounded">
                 <div class="text-sm text-gray-600">Đã kiểm định</div>
                 <div class="text-2xl font-bold text-green-700"><?php echo $summary['da_hoan_thanh']; ?></div>
-                <div class="text-xs text-gray-500 mt-1">Đã kiểm định trong năm 2026</div>
+                <div class="text-xs text-gray-500 mt-1">Đã kiểm định trong năm <?php echo $nam; ?></div>
             </div>
             
             <div class="bg-red-50 border-l-4 border-red-500 p-4 rounded">

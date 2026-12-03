@@ -111,6 +111,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // Get lists for dropdowns
 $boPhanList = $model->getAllBoPhanSH();
 $loaiTBList = $model->getAllLoaiTB();
+require_once __DIR__ . '/includes/loai_thietbi.php';
+$loaiTBOptions = getLoaiThietBiOptions(getDBConnection());
 
 $title = 'Thêm Nhiều Thiết Bị HC/KĐ';
 require_once __DIR__ . '/views/layouts/header.php';
@@ -206,14 +208,11 @@ require_once __DIR__ . '/views/layouts/header.php';
                 <div>
                     <label class="block text-sm font-medium mb-1">Loại TB</label>
                     <select name="loaitb" class="w-full border rounded px-3 py-2">
-                        <option value="1" <?php echo (!isset($_POST['loaitb']) || $_POST['loaitb'] == '1') ? 'selected' : ''; ?>>1 - Thiết bị theo dõi và đo lường</option>
-                        <?php foreach ($loaiTBList as $loai): ?>
-                            <?php if ($loai != '1'): ?>
-                            <option value="<?php echo htmlspecialchars($loai); ?>" 
-                                    <?php echo (isset($_POST['loaitb']) && $_POST['loaitb'] == $loai) ? 'selected' : ''; ?>>
-                                <?php echo htmlspecialchars($loai); ?>
+                        <?php foreach ($loaiTBOptions as $loaiId => $loaiTen): ?>
+                            <option value="<?php echo $loaiId; ?>" 
+                                    <?php echo ((string)($_POST['loaitb'] ?? '1') === (string)$loaiId) ? 'selected' : ''; ?>>
+                                <?php echo htmlspecialchars($loaiId . ' - ' . $loaiTen); ?>
                             </option>
-                            <?php endif; ?>
                         <?php endforeach; ?>
                     </select>
                 </div>

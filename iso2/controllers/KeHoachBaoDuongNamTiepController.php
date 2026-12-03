@@ -105,6 +105,18 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         return $items;
     }
 
+    private function expandQuarterMarksToMonths(array $quarterMarks): array
+    {
+        $months = [];
+        for ($quarter = 1; $quarter <= 4; $quarter++) {
+            $mark = trim((string)($quarterMarks[$quarter] ?? ''));
+            for ($month = ($quarter - 1) * 3 + 1; $month <= $quarter * 3; $month++) {
+                $months[$month] = $mark;
+            }
+        }
+        return $months;
+    }
+
     protected function buildPrintGroups(string $search, string $format): array
     {
         try {
@@ -129,11 +141,14 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             $groups[$key][] = [
                 'ten' => (string)($source['ten_thietbi'] ?? ''),
                 'mavt' => $showDeviceCode ? trim((string)($source['mavt'] ?? '')) : '',
+                'mamay' => trim((string)($source['mamay'] ?? '')),
+                'madv' => trim((string)($source['device_madv'] ?? '')),
                 'serial' => (string)($source['so_serial'] ?? ''),
                 'year' => $year > 1970 ? (string)$year : '',
                 'chinh' => $this->unitLabel((string)($row['plan']['donvi_lam_chinh'] ?? $row['ref']['donvi_lam_chinh'] ?? '')),
                 'phu' => $this->unitLabel((string)($row['plan']['donvi_lam_phu'] ?? $row['ref']['donvi_lam_phu'] ?? '')),
                 'marks' => $row['marks'],
+                'months' => $this->expandQuarterMarksToMonths($row['marks']),
                 'ghi_chu' => (string)($row['plan']['ghi_chu'] ?? $row['ref']['ghi_chu'] ?? ''),
             ];
         }
@@ -178,6 +193,312 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
 
         $pdf->Output('Ke_hoach_bao_duong_' . $nam . '.pdf', 'I');
         exit;
+    }
+
+    public function exportKeHoachPdfMauMoi(): void
+    {
+        $nam = self::NAM_KE_HOACH;
+        $giamDoc = self::GIAM_DOC;
+        [$rows, $doiName] = $this->monthlyPrintData('PDF');
+
+        require_once __DIR__ . '/../libs/tcpdf/tcpdf.php';
+        $pdf = new TCPDF('L', 'mm', 'A4', true, 'UTF-8', false);
+        $pdf->SetCreator('ISO System');
+        $pdf->SetAuthor('ISO System');
+        $pdf->SetTitle('Kế hoạch bảo dưỡng định kỳ năm ' . $nam);
+        $pdf->setPrintHeader(false);
+        $pdf->setPrintFooter(false);
+        $pdf->SetMargins(10, 8, 10);
+        $pdf->SetAutoPageBreak(true, 10);
+        $pdf->AddPage();
+        $pdf->SetFont('dejavuserif', '', 12);
+
+        ob_start();
+        require __DIR__ . '/../views/kehoachbaoduongdinhky/export_pdf_ke_hoach_nam_tiep_mau_moi.php';
+        $html = ob_get_clean();
+        $pdf->writeHTML($html, true, false, true, false, '');
+        $this->drawMonthlyPdfTable($pdf, $rows);
+        $this->drawMonthlyPdfLegendAndSignatures($pdf);
+        $pdf->Output('Ke_hoach_bao_duong_mau_moi_' . $nam . '.pdf', 'I');
+        exit;
+    }
+
+    private function drawMonthlyPdfTable(TCPDF $pdf, array $rows): void
+    {
+        $margins = $pdf->getMargins();
+        $left = $margins['left'];
+        $width = $pdf->getPageWidth() - $left - $margins['right'];
+        $widths = [
+            $width * 0.04, $width * 0.16, $width * 0.08, $width * 0.08,
+            $width * 0.12, $width * 0.08,
+        ];
+        for ($month = 1; $month <= 12; $month++) {
+            $widths[] = $width * 0.44 / 12;
+        }
+        $previousPadding = $pdf->getCellPaddings();
+        $pdf->setCellPaddings(0.53, 0.53, 0.53, 0.53);
+        $pdf->SetLineWidth(0.15);
+        $pdf->SetDrawColor(0, 0, 0);
+        $pdf->SetTextColor(0, 0, 0);
+        $pdf->SetFillColor(255, 255, 0);
+        $pdf->SetFont('dejavuserif', 'B', 12);
+
+        $headerRow1 = max(6, $pdf->getStringHeight($widths[2] + $widths[3], 'Thực hiện', true, true, null, 1));
+        $headerRow2 = max(
+            6,
+            $pdf->getStringHeight($widths[2], 'Chính', true, true, null, 1),
+            $pdf->getStringHeight($widths[3], 'Phụ trợ', true, true, null, 1)
+        );
+        foreach ([0 => 'TT', 1 => 'Tên TBCD', 4 => 'Ký mã hiệu', 5 => 'Bộ phận quản lý'] as $i => $label) {
+            $headerRow2 = max($headerRow2, $pdf->getStringHeight($widths[$i], $label, true, true, null, 1) - $headerRow1);
+        }
+        $headerHeight = $headerRow1 + $headerRow2;
+        $bottom = $pdf->getPageHeight() - $margins['bottom'];
+        $drawHeader = function () use ($pdf, $left, $widths, $headerRow1, $headerRow2, $headerHeight, $bottom): void {
+            if ($pdf->GetY() + $headerHeight > $bottom) {
+                $pdf->AddPage();
+            }
+            $pdf->SetFont('dejavuserif', 'B', 12);
+            $y = $pdf->GetY();
+            $x = $left;
+            foreach ([0 => 'TT', 1 => 'Tên TBCD'] as $i => $label) {
+                $pdf->MultiCell($widths[$i], $headerHeight, $label, 1, 'C', false, 0, $x, $y, true, 0, false, true, $headerHeight, 'M');
+                $x += $widths[$i];
+            }
+            $pdf->MultiCell($widths[2] + $widths[3], $headerRow1, 'Thực hiện', 1, 'C', false, 0, $x, $y, true, 0, false, true, $headerRow1, 'M');
+            $pdf->MultiCell($widths[2], $headerRow2, 'Chính', 1, 'C', false, 0, $x, $y + $headerRow1, true, 0, false, true, $headerRow2, 'M');
+            $x += $widths[2];
+            $pdf->MultiCell($widths[3], $headerRow2, 'Phụ trợ', 1, 'C', false, 0, $x, $y + $headerRow1, true, 0, false, true, $headerRow2, 'M');
+            $x += $widths[3];
+            foreach ([4 => 'Ký mã hiệu', 5 => 'Bộ phận quản lý'] as $i => $label) {
+                $pdf->MultiCell($widths[$i], $headerHeight, $label, 1, 'C', false, 0, $x, $y, true, 0, false, true, $headerHeight, 'M');
+                $x += $widths[$i];
+            }
+            $pdf->MultiCell(array_sum(array_slice($widths, 6)), $headerRow1, 'Tháng', 1, 'C', false, 0, $x, $y, true, 0, false, true, $headerRow1, 'M');
+            for ($month = 1; $month <= 12; $month++) {
+                $pdf->MultiCell($widths[$month + 5], $headerRow2, (string)$month, 1, 'C', false, 0, $x, $y + $headerRow1, true, 0, false, true, $headerRow2, 'M');
+                $x += $widths[$month + 5];
+            }
+            $pdf->SetXY($left, $y + $headerHeight);
+        };
+        $drawHeader();
+        $maxRowHeight = $bottom - $margins['top'] - $headerHeight;
+        $rowValues = static function (array $row): array {
+            $item = $row['item'];
+            $values = [
+                $row['number'] !== null ? (string)$row['number'] : '',
+                (string)($item['ten'] ?? ''),
+                (string)($item['chinh'] ?? ''),
+                (string)($item['phu'] ?? ''),
+                (string)($item['mamay'] ?? ''),
+                (string)($item['madv'] ?? ''),
+            ];
+            for ($month = 1; $month <= 12; $month++) {
+                $values[] = (string)($item['months'][$month] ?? '');
+            }
+            return $values;
+        };
+        foreach ($rows as $index => $row) {
+            if ($row['type'] === 'group') {
+                $pdf->SetFont('dejavuserif', 'B', 12);
+                $groupHeight = max(6.5, $pdf->getStringHeight($width, $row['name'], true, true, null, 1));
+                $nextHeight = 6.5;
+                foreach ($rowValues($rows[$index + 1]) as $i => $text) {
+                    $pdf->SetFont('dejavuserif', '', $i >= 6 ? 11 : 12);
+                    $nextHeight = max($nextHeight, $pdf->getStringHeight($widths[$i], $text, true, true, null, 1));
+                }
+                if ($pdf->GetY() + $groupHeight + min($nextHeight, $maxRowHeight - $groupHeight) > $bottom) {
+                    $pdf->AddPage();
+                    $drawHeader();
+                }
+                $pdf->SetFont('dejavuserif', 'B', 12);
+                $y = $pdf->GetY();
+                $pdf->MultiCell($width, $groupHeight, $row['name'], 1, 'L', false, 0, $left, $y, true, 0, false, true, $groupHeight, 'M');
+                $pdf->SetXY($left, $y + $groupHeight);
+                continue;
+            }
+            $values = $rowValues($row);
+            $remaining = $values;
+            $firstPart = true;
+            do {
+                $parts = [];
+                $height = 6.5;
+                $limit = $maxRowHeight;
+                if ($firstPart && $index > 0 && $rows[$index - 1]['type'] === 'group') {
+                    $limit = min($limit, $bottom - $pdf->GetY());
+                }
+                foreach ($remaining as $i => $text) {
+                    $pdf->SetFont('dejavuserif', '', $i >= 6 ? 11 : 12);
+                    $part = $this->monthlyPdfCellPart($pdf, $widths[$i], $text, $limit);
+                    $parts[] = $part;
+                    $remaining[$i] = mb_substr($text, mb_strlen($part, 'UTF-8'), null, 'UTF-8');
+                    $height = max($height, $pdf->getStringHeight($widths[$i], $part, true, true, null, 1));
+                }
+                if ($pdf->GetY() + $height > $bottom) {
+                    $pdf->AddPage();
+                    $drawHeader();
+                }
+                $x = $left;
+                $y = $pdf->GetY();
+                foreach ($parts as $i => $text) {
+                    $pdf->SetFont('dejavuserif', '', $i >= 6 ? 11 : 12);
+                    $pdf->MultiCell($widths[$i], $height, $text, 1, $i === 1 ? 'L' : 'C', $i >= 6 && $values[$i] !== '', 0, $x, $y, true, 0, false, true, $height, 'M');
+                    $x += $widths[$i];
+                }
+                $pdf->SetXY($left, $y + $height);
+                $firstPart = false;
+            } while (implode('', $remaining) !== '');
+        }
+        $pdf->setCellPaddings($previousPadding['L'], $previousPadding['T'], $previousPadding['R'], $previousPadding['B']);
+    }
+
+    private function monthlyPdfCellPart(TCPDF $pdf, float $width, string $text, float $maxHeight): string
+    {
+        if ($text === '' || $pdf->getStringHeight($width, $text, true, true, null, 1) <= $maxHeight) {
+            return $text;
+        }
+        $low = 1;
+        $high = mb_strlen($text, 'UTF-8');
+        while ($low < $high) {
+            $middle = intdiv($low + $high + 1, 2);
+            $part = mb_substr($text, 0, $middle, 'UTF-8');
+            if ($pdf->getStringHeight($width, $part, true, true, null, 1) <= $maxHeight) {
+                $low = $middle;
+            } else {
+                $high = $middle - 1;
+            }
+        }
+        return mb_substr($text, 0, $low, 'UTF-8');
+    }
+
+    private function monthlyPrintData(string $format): array
+    {
+        $groups = $this->buildPrintGroups(trim((string)($_GET['search'] ?? '')), $format . ' mẫu mới');
+        try {
+            $doiName = $this->monthlyPrintTeamName();
+        } catch (Exception $e) {
+            error_log('Error in KeHoachBaoDuongNamTiepController::monthlyPrintData: ' . $e->getMessage());
+            http_response_code(500);
+            exit('Không tải được tên đơn vị để xuất ' . $format . '. Vui lòng kiểm tra PHP error log.');
+        }
+        return [$this->monthlyPrintRows($groups), $doiName];
+    }
+
+    private function monthlyPrintRows(array $groups): array
+    {
+        $rows = [];
+        $number = 0;
+        foreach ($groups as $name => $items) {
+            if ($items === []) {
+                continue;
+            }
+            $rows[] = ['type' => 'group', 'name' => (string)$name];
+            foreach ($items as $item) {
+                $rows[] = ['type' => 'device', 'number' => ++$number, 'item' => $item];
+            }
+        }
+        while (count($rows) < 9) {
+            $rows[] = ['type' => 'device', 'number' => null, 'item' => null];
+        }
+        return $rows;
+    }
+
+    public function exportKeHoachWordMauMoi(): void
+    {
+        $nam = self::NAM_KE_HOACH;
+        $giamDoc = self::GIAM_DOC;
+        [$rows, $doiName] = $this->monthlyPrintData('Word');
+        \PhpOffice\PhpWord\Settings::setOutputEscapingEnabled(true);
+        try {
+            $word = require __DIR__ . '/../views/kehoachbaoduongdinhky/export_word_ke_hoach_nam_tiep_mau_moi.php';
+        } catch (Exception $e) {
+            error_log('Error in KeHoachBaoDuongNamTiepController::exportKeHoachWordMauMoi: ' . $e->getMessage());
+            http_response_code(500);
+            exit('Không tạo được Word mẫu mới. Vui lòng kiểm tra PHP error log.');
+        }
+
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+        header('Content-Disposition: attachment; filename="Ke_hoach_bao_duong_mau_moi_' . $nam . '.docx"');
+        header('Cache-Control: max-age=0');
+        \PhpOffice\PhpWord\IOFactory::createWriter($word, 'Word2007')->save('php://output');
+        exit;
+    }
+
+    private function drawMonthlyPdfLegendAndSignatures(TCPDF $pdf): void
+    {
+        $blockHeight = 48;
+        if ($pdf->GetY() + $blockHeight > $pdf->getPageHeight() - 10) {
+            $pdf->AddPage();
+        }
+
+        $legendY = $pdf->GetY() + 6;
+        $boxWidth = 15;
+        $boxHeight = 5;
+        $leftBoxX = 170;
+        $rightBoxX = 255;
+        $secondRowY = $legendY + 9;
+
+        $pdf->SetLineWidth(0.25);
+        $pdf->SetDrawColor(0, 0, 0);
+        $pdf->SetTextColor(0, 0, 0);
+        $pdf->SetFont('dejavuserif', 'I', 12);
+        $pdf->SetXY(78, $legendY);
+        $pdf->Cell(25, 6, 'Chú thích:', 0, 0, 'L');
+        $pdf->Line(78, $legendY + 5.2, 78 + $pdf->GetStringWidth('Chú thích:'), $legendY + 5.2);
+
+        $legendLabels = [
+            [$legendY, 105, 'Thời gian bảo dưỡng'],
+            [$secondRowY, 105, 'Bảo dưỡng theo kế hoạch'],
+            [$legendY, 196, 'Tạm dừng bảo dưỡng'],
+            [$secondRowY, 196, 'Bảo dưỡng đột xuất'],
+        ];
+        foreach ($legendLabels as [$y, $x, $label]) {
+            $pdf->SetFont('dejavusans', '', 12);
+            $pdf->SetXY($x, $y);
+            $pdf->Cell(5, 6, '➢', 0, 0, 'L');
+            $pdf->SetFont('dejavuserif', '', 12);
+            $pdf->SetXY($x + 5, $y);
+            $pdf->Cell(54, 6, $label, 0, 0, 'L');
+        }
+
+        $pdf->SetFillColor(255, 255, 0);
+        $pdf->Rect($leftBoxX, $legendY, $boxWidth, $boxHeight, 'DF');
+        $pdf->Rect($leftBoxX, $secondRowY, $boxWidth, $boxHeight, 'DF');
+        $pdf->Line($leftBoxX, $secondRowY, $leftBoxX + $boxWidth, $secondRowY + $boxHeight);
+        $pdf->Line($leftBoxX, $secondRowY + $boxHeight, $leftBoxX + $boxWidth, $secondRowY);
+
+        $pdf->Rect($rightBoxX, $legendY, $boxWidth, $boxHeight, 'DF');
+        $pdf->Line($rightBoxX, $legendY + $boxHeight, $rightBoxX + $boxWidth, $legendY);
+        $pdf->SetFillColor(255, 255, 255);
+        $pdf->Rect($rightBoxX, $secondRowY, $boxWidth, $boxHeight, 'DF');
+        $pdf->SetDrawColor(100, 100, 100);
+        $pdf->Line($rightBoxX, $secondRowY, $rightBoxX + $boxWidth, $secondRowY + $boxHeight);
+        $pdf->Line($rightBoxX, $secondRowY + $boxHeight, $rightBoxX + $boxWidth, $secondRowY);
+
+        $signY = $secondRowY + 13;
+        $pdf->SetDrawColor(0, 0, 0);
+        $pdf->SetFont('dejavuserif', 'B', 12);
+        $pdf->SetXY(191, $signY);
+        $pdf->Cell(90, 6, 'LÃNH ĐẠO BỘ PHẬN QUẢN LÝ TBCD', 0, 2, 'C');
+        $pdf->SetFont('dejavuserif', 'I', 12);
+        $pdf->Cell(90, 6, '(Ký, ghi rõ họ tên)', 0, 0, 'C');
+
+        $pdf->SetFont('dejavuserif', 'U', 12);
+        $pdf->SetXY(28, $signY + 10);
+        $pdf->Cell(15, 6, 'VISA:', 0, 0, 'L');
+        $pdf->SetFont('dejavuserif', 'B', 12);
+        $pdf->SetXY(47, $signY + 10);
+        $pdf->Cell(55, 6, 'Xưởng SCTB ĐVL', 0, 2, 'L');
+        $pdf->SetFont('dejavuserif', 'I', 12);
+        $pdf->Cell(55, 6, '(Ký, ghi rõ họ tên)', 0, 0, 'L');
+
+        $pdf->SetFont('dejavuserif', '', 10);
+        $pdf->SetXY(15, $pdf->getPageHeight() - 20);
+        $pdf->Cell(30, 5, 'BM.18.01', 0, 2, 'L');
+        $pdf->Cell(30, 5, '01/09/2026', 0, 0, 'L');
     }
 
     /**
@@ -420,6 +741,25 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         return in_array($madv, ['TH', 'CNC', 'DVLTH'], true) ? 'Đội Địa vật lý tổng hợp' : '';
     }
 
+    private function monthlyPrintTeamName(): string
+    {
+        $madv = $this->getUserMadv();
+        if ($madv === '') {
+            return '';
+        }
+        $name = $this->teamName();
+        if ($name !== '') {
+            return $name;
+        }
+        $stmt = $this->db->prepare('SELECT tendv FROM donvi_iso WHERE TRIM(madv) = :madv LIMIT 1');
+        $stmt->execute([':madv' => $madv]);
+        $name = trim((string)$stmt->fetchColumn());
+        if ($name === '') {
+            throw new RuntimeException('Không tìm thấy tên đơn vị cho mã ' . $madv);
+        }
+        return $name;
+    }
+
     /**
      * Lưu chọn / bỏ chọn một quý cho kế hoạch năm kế tiếp.
      */
@@ -645,7 +985,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             : '';
         $sql = 'SELECT k.*, (SELECT t.ngayktsd FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS ngayktsd,
                        (SELECT t.mamay FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS mamay,
-                       (SELECT t.mavt FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS mavt'
+                       (SELECT t.mavt FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS mavt,
+                       (SELECT t.madv FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS device_madv'
                 . $nhomLoai . '
                 FROM ke_hoach_bao_duong_dinh_ky_iso k WHERE k.nam = :nam';
         $params = [':nam' => $nam];
@@ -1165,13 +1506,14 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     }
 
     /**
-     * Mặc định: quý nào đã hoàn thành (có dấu tích) năm 2026 thì chọn cho 2027.
+     * Mặc định: quý nào có kế hoạch năm 2026 thì chọn TO cho năm 2027.
      */
     private function defaultQuarters(?array $ref): array
     {
         $quarters = [];
         for ($q = 1; $q <= 4; $q++) {
-            $quarters[$q] = $ref !== null && !empty($ref['qui_' . $q . '_hoantat']) ? self::PLAN_MARK : '';
+            $planned = trim((string)($ref['qui_' . $q] ?? ''));
+            $quarters[$q] = $planned !== '' ? self::PLAN_MARK : '';
         }
         return $quarters;
     }

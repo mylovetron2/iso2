@@ -8,25 +8,90 @@ require_once __DIR__ . '/includes/ActivityLogger.php';
 
 requireAuth();
 
-// Check permissions
-if (!hasPermission('kehoach_kiemdinh.view')) {
+// Check permissions (trang Đội dùng quyền riêng kehoach_kiemdinh_doi.view)
+$requiredPermission = (defined('KEHOACH_TEAM_MODE') && KEHOACH_TEAM_MODE) ? 'kehoach_kiemdinh_doi.view' : 'kehoach_kiemdinh.view';
+if (!hasPermission($requiredPermission)) {
     header('Location: /iso2/index.php?error=no_permission');
     exit;
 }
+
+require_once __DIR__ . '/includes/kehoach_nam.php';
+require_once __DIR__ . '/includes/loai_thietbi.php';
 
 $db = getDBConnection();
 $logger = new ActivityLogger($db);
 $success = '';
 $error = '';
 
-// === LOCK STATE ===
-$lockFile = __DIR__ . '/kehoach_2026_lock.flag';
+// === NĂM KẾ HOẠCH (GET/POST nam; mặc định là năm gần nhất đã có kế hoạch) ===
+$planYears = kehoachPlanYears($db);
+$nam = kehoachResolveYear($_POST['nam'] ?? $_GET['nam'] ?? null, $planYears);
+$canEditYears = hasPermission('kehoach_kiemdinh.edit');
+
+// === CHẾ ĐỘ ĐỘI (kehoach_thietbi_doi.php): chỉ thao tác thiết bị thuộc bộ phận của người dùng, trên các năm admin đã tạo ===
+$teamMode = defined('KEHOACH_TEAM_MODE') && KEHOACH_TEAM_MODE;
+$selfScript = basename($_SERVER['SCRIPT_NAME']);
+$teamScope = null; // null = không giới hạn theo bộ phận
+if ($teamMode) {
+    $canEditYears = false;
+    if ($planYears && !in_array($nam, $planYears, true)) {
+        $nam = max($planYears);
+    }
+    if (!hasAdminAccount()) {
+        $stmtMadv = $db->prepare("SELECT madv FROM users WHERE stt = :stt LIMIT 1");
+        $stmtMadv->execute([':stt' => $_SESSION['user_id'] ?? 0]);
+        $teamScope = kehoachTeamScope((string)($stmtMadv->fetchColumn() ?: ''));
+        if (!$teamScope) {
+            $noTeamMessage = 'Tài khoản chưa được gán bộ phận (đơn vị) nên không có thiết bị nào để lập kế hoạch. Vui lòng liên hệ quản trị viên.';
+            if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+                header('Content-Type: application/json');
+                echo json_encode(['success' => false, 'message' => $noTeamMessage]);
+            } else {
+                $title = 'Kế hoạch kiểm định của Đội';
+                require_once __DIR__ . '/views/layouts/header.php';
+                echo '<div class="bg-white rounded-lg shadow-md p-6 mb-6" style="color:#856404;">' . htmlspecialchars($noTeamMessage) . '</div>';
+                require_once __DIR__ . '/views/layouts/footer.php';
+            }
+            exit;
+        }
+    }
+}
+
+// === LOCK STATE (mỗi năm một cờ khóa riêng) ===
+$lockFile = __DIR__ . '/kehoach_' . $nam . '_lock.flag';
 $isLocked = file_exists($lockFile);
+
+// Chế độ Đội: chỉ sửa khi năm đã được admin tạo, chưa khóa, và thiết bị thuộc bộ phận của người dùng
+$sttInTeamScope = function ($stt) use ($db, $teamScope): bool {
+    if ($teamScope === null) {
+        return true;
+    }
+    $stmt = $db->prepare("SELECT bophansh FROM thietbihckd_iso WHERE stt = :stt LIMIT 1");
+    $stmt->execute([':stt' => (int)$stt]);
+    $bophan = $stmt->fetchColumn();
+    return $bophan !== false && in_array(strtoupper(trim((string)$bophan)), $teamScope, true);
+};
+$teamDenied = function ($stt) use ($teamMode, $planYears, $nam, $isLocked, $sttInTeamScope): ?string {
+    if ($isLocked) {
+        return 'Kế hoạch năm ' . $nam . ' đang bị khóa!';
+    }
+    if (!$teamMode) {
+        return null;
+    }
+    if (!in_array($nam, $planYears, true)) {
+        return 'Năm ' . $nam . ' chưa được quản trị viên tạo kế hoạch';
+    }
+    return $sttInTeamScope($stt) ? null : 'Thiết bị không thuộc bộ phận của bạn';
+};
 
 // Xử lý AJAX toggle lock
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_toggle_lock'])) {
     ob_clean();
     header('Content-Type: application/json');
+    if ($teamMode) {
+        echo json_encode(['success' => false, 'message' => 'Khóa/mở khóa kế hoạch thực hiện tại trang kế hoạch chung']);
+        exit;
+    }
     $password = $_POST['password'] ?? '';
     $action = $_POST['lock_action'] ?? '';
     if ($action === 'lock') {
@@ -45,8 +110,106 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_toggle_lock'])) 
     exit;
 }
 
+// Thêm thiết bị mới vào danh mục thietbihckd_iso (trang Đội: chỉ cho bộ phận của người dùng)
+$canAddDevice = $teamMode ? ($teamScope === null || !empty($teamScope)) : hasPermission('thietbi.create');
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_add_device'])) {
+    if (ob_get_level()) ob_clean();
+    header('Content-Type: application/json');
+
+    $device = [
+        'mavattu' => trim((string)($_POST['mavattu'] ?? '')),
+        'tenviettat' => trim((string)($_POST['tenviettat'] ?? '')),
+        'tenthietbi' => trim((string)($_POST['tenthietbi'] ?? '')),
+        'somay' => trim((string)($_POST['somay'] ?? '')),
+        'hangsx' => trim((string)($_POST['hangsx'] ?? '')),
+        'bophansh' => trim((string)($_POST['bophansh'] ?? '')),
+        'chusohuu' => trim((string)($_POST['chusohuu'] ?? '')),
+        'loaitb' => trim((string)($_POST['loaitb'] ?? '')) ?: '1',
+        'thoihankd' => '12',
+        'ngayktnghiemthu' => '1970-01-01 00:00:00',
+        'tlkt' => '',
+        'danchuan' => 0,
+    ];
+    // Giống thêm nhiều thiết bị: ký hiệu và mã vật tư mặc định bằng số máy
+    if ($device['tenviettat'] === '') $device['tenviettat'] = $device['somay'];
+    if ($device['mavattu'] === '') $device['mavattu'] = $device['somay'];
+    // TH và CNC đã gộp vào ĐVLTH
+    if (in_array(strtoupper($device['bophansh']), ['TH', 'CNC'], true)) $device['bophansh'] = 'ĐVLTH';
+    if ($device['chusohuu'] === '') $device['chusohuu'] = $device['bophansh'];
+
+    $message = null;
+    if (!$canAddDevice) {
+        $message = 'Bạn không có quyền thêm thiết bị';
+    } elseif ($isLocked) {
+        $message = 'Kế hoạch năm ' . $nam . ' đang bị khóa!';
+    } elseif ($teamMode && !in_array($nam, $planYears, true)) {
+        $message = 'Năm ' . $nam . ' chưa được quản trị viên tạo kế hoạch';
+    } elseif ($device['tenthietbi'] === '' || $device['somay'] === '' || $device['bophansh'] === '') {
+        $message = 'Tên thiết bị, số máy và bộ phận sử dụng không được để trống';
+    } elseif ($teamScope !== null && !in_array(strtoupper($device['bophansh']), $teamScope, true)) {
+        $message = 'Chỉ được thêm thiết bị thuộc bộ phận của bạn';
+    }
+
+    if ($message === null) {
+        try {
+            $stmt = $db->prepare("SELECT stt FROM thietbihckd_iso WHERE mavattu = :mavattu AND somay = :somay LIMIT 1");
+            $stmt->execute([':mavattu' => $device['mavattu'], ':somay' => $device['somay']]);
+            if ($stmt->fetchColumn() !== false) {
+                $message = 'Thiết bị có mã vật tư và số máy này đã tồn tại';
+            } else {
+                $columns = array_keys($device);
+                $stmt = $db->prepare('INSERT INTO thietbihckd_iso (' . implode(', ', $columns) . ') VALUES (:' . implode(', :', $columns) . ')');
+                $stmt->execute($device);
+                $newStt = (int)$db->lastInsertId();
+                $logger->log('thietbihckd_iso', 'INSERT', $newStt, null, $device + ['via' => 'kehoach_thietbi']);
+                echo json_encode(['success' => true, 'message' => 'Đã thêm thiết bị', 'stt' => $newStt, 'somay' => $device['somay']]);
+                exit;
+            }
+        } catch (Throwable $e) {
+            error_log('Add plan device: ' . $e->getMessage());
+            $message = 'Lỗi: ' . $e->getMessage();
+        }
+    }
+    echo json_encode(['success' => false, 'message' => $message]);
+    exit;
+}
+
+// Tạo dữ liệu năm mới từ năm trước
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_create_year'])) {
+    if (ob_get_level()) ob_clean();
+    header('Content-Type: application/json');
+
+    $targetYear = kehoachNormalizeYear($_POST['target_year'] ?? null);
+    $sourceYear = kehoachNormalizeYear($_POST['source_year'] ?? null);
+    if (!$canEditYears) {
+        echo json_encode(['success' => false, 'message' => 'Bạn không có quyền tạo dữ liệu năm mới']);
+    } elseif ($targetYear === null || $sourceYear === null || $targetYear === $sourceYear) {
+        echo json_encode(['success' => false, 'message' => 'Năm nguồn hoặc năm đích không hợp lệ']);
+    } elseif (file_exists(__DIR__ . '/kehoach_' . $targetYear . '_lock.flag')) {
+        echo json_encode(['success' => false, 'message' => "Kế hoạch năm $targetYear đang bị khóa!"]);
+    } else {
+        try {
+            $result = kehoachCopyYear($db, $sourceYear, $targetYear, $logger);
+            $created = $result['from_plan'] + $result['from_inspection'];
+            $message = "Đã tạo $created kế hoạch năm $targetYear: {$result['from_plan']} từ kế hoạch năm $sourceYear, "
+                . "{$result['from_inspection']} từ tháng đã kiểm định năm $sourceYear.";
+            if ($result['skipped_existing'] > 0) {
+                $message .= " Bỏ qua {$result['skipped_existing']} thiết bị đã có kế hoạch năm $targetYear.";
+            }
+            if ($result['skipped_missing_device'] > 0) {
+                $message .= " Bỏ qua {$result['skipped_missing_device']} thiết bị không còn trong danh mục.";
+            }
+            echo json_encode(['success' => true, 'message' => $message, 'year' => $targetYear] + $result);
+        } catch (Throwable $e) {
+            error_log('Create plan year: ' . $e->getMessage());
+            echo json_encode(['success' => false, 'message' => 'Lỗi: ' . $e->getMessage()]);
+        }
+    }
+    exit;
+}
+
 // === HỒ SƠ ĐÍNH KÈM (ảnh, PDF) - lưu trong thư mục KDHC<năm kế hoạch> ===
-const KEHOACH_NAM = 2026;
+define('KEHOACH_NAM', $nam);
 const KEHOACH_FILE_MAX_SIZE = 20 * 1024 * 1024;
 const KEHOACH_FILE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf'];
 
@@ -89,14 +252,42 @@ function kehoachEquipmentSttsWithFiles(): array {
     return array_values(array_unique($stts));
 }
 
+function kehoachIniBytes(string $value): int {
+    $number = (int)$value;
+    switch (strtolower(substr(trim($value), -1))) {
+        case 'g': return $number * 1024 * 1024 * 1024;
+        case 'm': return $number * 1024 * 1024;
+        case 'k': return $number * 1024;
+    }
+    return $number;
+}
+
+// Request vượt post_max_size thì PHP bỏ toàn bộ $_POST/$_FILES, trang trả HTML thay vì JSON
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$_POST && !$_FILES
+    && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0
+    && stripos($_SERVER['CONTENT_TYPE'] ?? '', 'multipart/form-data') === 0
+    && kehoachIniBytes((string)ini_get('post_max_size')) > 0
+    && (int)$_SERVER['CONTENT_LENGTH'] > kehoachIniBytes((string)ini_get('post_max_size'))) {
+    if (ob_get_level()) ob_clean();
+    header('Content-Type: application/json');
+    echo json_encode(['success' => false, 'message' => 'Dung lượng tải lên vượt giới hạn máy chủ (post_max_size = ' . ini_get('post_max_size') . ')']);
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_file_action'])) {
     if (ob_get_level()) ob_clean();
     header('Content-Type: application/json');
+    ini_set('display_errors', '0');
 
     $fileAction = $_POST['ajax_file_action'];
     $stt = (int)($_POST['stt'] ?? 0);
     if ($stt <= 0) {
         echo json_encode(['success' => false, 'message' => 'Thiếu STT thiết bị']);
+        exit;
+    }
+
+    if ($teamMode && !$sttInTeamScope($stt)) {
+        echo json_encode(['success' => false, 'message' => 'Thiết bị không thuộc bộ phận của bạn']);
         exit;
     }
 
@@ -106,7 +297,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_file_action'])) 
     }
 
     if ($isLocked) {
-        echo json_encode(['success' => false, 'message' => 'Kế hoạch đang bị khóa!']);
+        echo json_encode(['success' => false, 'message' => 'Kế hoạch năm ' . $nam . ' đang bị khóa!']);
+        exit;
+    }
+
+    if ($teamMode) {
+        echo json_encode(['success' => false, 'message' => 'Trang của Đội chỉ cho xem hồ sơ, không tải lên hoặc xóa']);
         exit;
     }
 
@@ -135,7 +331,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_file_action'])) 
                 continue;
             }
             if ($uploaded['error'][$i] !== UPLOAD_ERR_OK) {
-                $errors[] = "$origName: lỗi upload";
+                $uploadErrors = [
+                    UPLOAD_ERR_INI_SIZE => 'vượt upload_max_filesize của máy chủ (' . ini_get('upload_max_filesize') . ')',
+                    UPLOAD_ERR_FORM_SIZE => 'vượt dung lượng cho phép',
+                    UPLOAD_ERR_PARTIAL => 'file tải lên không đầy đủ',
+                    UPLOAD_ERR_NO_TMP_DIR => 'máy chủ thiếu thư mục tạm',
+                    UPLOAD_ERR_CANT_WRITE => 'máy chủ không ghi được file',
+                ];
+                $errors[] = "$origName: " . ($uploadErrors[$uploaded['error'][$i]] ?? 'lỗi upload');
                 continue;
             }
             $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
@@ -158,6 +361,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_file_action'])) 
                         throw new RuntimeException('Thiếu bộ xử lý ảnh. Vui lòng tải file includes/kehoach_image.php lên máy chủ.');
                     }
                     require_once $imageHelper;
+                    // Ảnh camera độ phân giải cao cần nhiều bộ nhớ khi giải mã bằng GD
+                    ini_set('memory_limit', '512M');
                     resizeKehoachImage($uploaded['tmp_name'][$i], $ext);
                 } catch (RuntimeException $e) {
                     error_log('Plan image upload: ' . $e->getMessage());
@@ -228,6 +433,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
             echo json_encode(['success' => false, 'message' => 'Không tìm thấy thiết bị']);
             exit;
         }
+
+        if (($denied = $teamDenied($stt)) !== null) {
+            echo json_encode(['success' => false, 'message' => $denied]);
+            exit;
+        }
         
         $db->beginTransaction();
         
@@ -237,19 +447,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
             $stmtUpdate->execute([':chusohuu' => $chusohuuInput, ':stt' => $stt]);
         }
         
-        // Xóa kế hoạch cũ của thiết bị này trong năm 2026 (join qua stt)
-        $stmtDelete = $db->prepare("DELETE FROM kehoach_kiemdinh_2026_iso WHERE stt = :stt AND nam_kehoach = 2026");
-        $stmtDelete->execute([':stt' => $stt]);
+        // Xóa kế hoạch cũ của thiết bị này trong năm đang chọn (join qua stt)
+        $stmtDelete = $db->prepare("DELETE FROM kehoach_kiemdinh_2026_iso WHERE stt = :stt AND nam_kehoach = :nam");
+        $stmtDelete->execute([':stt' => $stt, ':nam' => $nam]);
         
         // Nếu có chọn ít nhất 1 tháng, thêm kế hoạch mới
         if (!empty($thangThuchien)) {
             $stmt = $db->prepare("
                 INSERT INTO kehoach_kiemdinh_2026_iso 
                 (stt, ten_thietbi, ky_hieu, hang_sanxuat, so_may, thang_thuchien, thang_dot2, donvi_thuchien, ghichu, nam_kehoach)
-                VALUES (:stt, :ten_thietbi, :ky_hieu, :hang_sanxuat, :so_may, :thang_thuchien, :thang_dot2, :donvi_thuchien, :ghichu, 2026)
+                VALUES (:stt, :ten_thietbi, :ky_hieu, :hang_sanxuat, :so_may, :thang_thuchien, :thang_dot2, :donvi_thuchien, :ghichu, :nam)
             ");
             
             $stmt->execute([
+                ':nam' => $nam,
                 ':stt' => $stt,
                 ':ten_thietbi' => $thietbi['tenthietbi'],
                 ':ky_hieu' => $thietbi['tenviettat'] ?? '',
@@ -273,7 +484,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_save'])) {
                     'mavattu' => $thietbi['mavattu'] ?? '',
                     'thang_thuchien' => $thangThuchien ? (int)$thangThuchien : null,
                     'thang_dot2' => $thangDot2 ? (int)$thangDot2 : null,
-                    'nam_kehoach' => 2026
+                    'nam_kehoach' => $nam
                 ]
             );
         }
@@ -300,12 +511,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_delete'])) {
             echo json_encode(['success' => false, 'message' => 'Thiếu STT thiết bị']);
             exit;
         }
+
+        if (($denied = $teamDenied($stt)) !== null) {
+            echo json_encode(['success' => false, 'message' => $denied]);
+            exit;
+        }
         
         $db->beginTransaction();
         
-        // Xóa tất cả kế hoạch của thiết bị này trong năm 2026
-        $stmtDelete = $db->prepare("DELETE FROM kehoach_kiemdinh_2026_iso WHERE stt = :stt AND nam_kehoach = 2026");
-        $stmtDelete->execute([':stt' => $stt]);
+        // Xóa tất cả kế hoạch của thiết bị này trong năm đang chọn
+        $stmtDelete = $db->prepare("DELETE FROM kehoach_kiemdinh_2026_iso WHERE stt = :stt AND nam_kehoach = :nam");
+        $stmtDelete->execute([':stt' => $stt, ':nam' => $nam]);
         
         $deletedCount = $stmtDelete->rowCount();
         
@@ -318,7 +534,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_delete'])) {
             [
                 'stt' => $stt,
                 'deleted_count' => $deletedCount,
-                'nam_kehoach' => 2026
+                'nam_kehoach' => $nam
             ]
         );
         
@@ -345,6 +561,13 @@ if (isset($_POST['ajax_bulk_delete'])) {
     }
     
     try {
+        foreach ($sttList as $stt) {
+            if (($denied = $teamDenied($stt)) !== null) {
+                echo json_encode(['success' => false, 'message' => $denied]);
+                exit;
+            }
+        }
+
         $db->beginTransaction();
         
         $deletedCount = 0;
@@ -356,8 +579,8 @@ if (isset($_POST['ajax_bulk_delete'])) {
             
             if ($deviceInfo) {
                 // Delete all planning records for this device
-                $stmtDelete = $db->prepare("DELETE FROM kehoach_kiemdinh_2026_iso WHERE stt = :stt AND nam_kehoach = 2026");
-                $stmtDelete->execute([':stt' => $stt]);
+                $stmtDelete = $db->prepare("DELETE FROM kehoach_kiemdinh_2026_iso WHERE stt = :stt AND nam_kehoach = :nam");
+                $stmtDelete->execute([':stt' => $stt, ':nam' => $nam]);
                 
                 $rowsDeleted = $stmtDelete->rowCount();
                 if ($rowsDeleted > 0) {
@@ -369,7 +592,7 @@ if (isset($_POST['ajax_bulk_delete'])) {
                         'delete_bulk',
                         (int)$stt,
                         null,
-                        ['ten_thietbi' => $deviceInfo['tenthietbi'], 'rows_deleted' => $rowsDeleted]
+                        ['ten_thietbi' => $deviceInfo['tenthietbi'], 'rows_deleted' => $rowsDeleted, 'nam_kehoach' => $nam]
                     );
                 }
             }
@@ -399,27 +622,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_plan'])) {
         $stmt = $db->prepare("
             INSERT INTO kehoach_kiemdinh_2026_iso 
             (stt, ten_thietbi, ky_hieu, hang_sanxuat, so_may, thang_thuchien, thang_dot2, donvi_thuchien, ghichu, nam_kehoach)
-            VALUES (:stt, :ten_thietbi, :ky_hieu, :hang_sanxuat, :so_may, :thang_thuchien, :thang_dot2, :donvi_thuchien, :ghichu, 2026)
+            VALUES (:stt, :ten_thietbi, :ky_hieu, :hang_sanxuat, :so_may, :thang_thuchien, :thang_dot2, :donvi_thuchien, :ghichu, :nam)
         ");
         
         $count = 0;
-        foreach ($_POST['thietbi'] ?? [] as $stt => $selectedMonths) {
+        $removed = 0;
+        // Thiết bị bỏ chọn hết tháng không gửi mảng thietbi[stt], nên lấy danh sách dòng từ cả ô nơi thực hiện
+        $postedStts = array_unique(array_merge(
+            array_keys($_POST['thietbi'] ?? []),
+            array_keys($_POST['donvi_thuchien'] ?? [])
+        ));
+        foreach ($postedStts as $stt) {
+            $stt = (int)$stt;
+            if ($stt <= 0) continue;
+            $selectedMonths = $_POST['thietbi'][$stt] ?? [];
+            if (!is_array($selectedMonths)) $selectedMonths = [];
+
+            // Lấy thông tin thiết bị từ master table (join qua stt)
+            $stmtTB = $db->prepare("SELECT * FROM thietbihckd_iso WHERE stt = :stt LIMIT 1");
+            $stmtTB->execute([':stt' => $stt]);
+            $thietbi = $stmtTB->fetch(PDO::FETCH_ASSOC);
+            
+            if (!$thietbi) continue;
+
+            if (($denied = $teamDenied($stt)) !== null) {
+                throw new RuntimeException($denied);
+            }
+
             // Cập nhật chủ sở hữu vào master table nếu có
             if (isset($_POST['chusohuu'][$stt]) && $_POST['chusohuu'][$stt] !== '') {
                 $stmtUpdateCSH = $db->prepare("UPDATE thietbihckd_iso SET chusohuu = :chusohuu WHERE stt = :stt");
                 $stmtUpdateCSH->execute([':chusohuu' => $_POST['chusohuu'][$stt], ':stt' => $stt]);
             }
             
-            // Lấy thông tin thiết bị từ master table (join qua stt)
-            $stmtTB = $db->prepare("SELECT * FROM thietbihckd_iso WHERE stt = :stt LIMIT 1");
-            $stmtTB->execute([':stt' => $stt]);
-            $thietbi = $stmtTB->fetch(PDO::FETCH_ASSOC);
-            
-            if (!$thietbi || empty($selectedMonths) || !is_array($selectedMonths)) continue;
-            
             // Xóa kế hoạch cũ của thiết bị này
-            $stmtDelete = $db->prepare("DELETE FROM kehoach_kiemdinh_2026_iso WHERE stt = :stt AND nam_kehoach = 2026");
-            $stmtDelete->execute([':stt' => $stt]);
+            $stmtDelete = $db->prepare("DELETE FROM kehoach_kiemdinh_2026_iso WHERE stt = :stt AND nam_kehoach = :nam");
+            $stmtDelete->execute([':stt' => $stt, ':nam' => $nam]);
+
+            // Không còn tháng nào được chọn: kế hoạch cũ (nếu có) bị xóa
+            if (!$selectedMonths) {
+                if ($stmtDelete->rowCount() > 0) {
+                    $removed++;
+                    $logger->log(
+                        'kehoach_kiemdinh_2026_iso',
+                        'DELETE',
+                        null,
+                        null,
+                        ['stt' => $stt, 'ten_thietbi' => $thietbi['tenthietbi'], 'nam_kehoach' => $nam]
+                    );
+                }
+                continue;
+            }
             
             // Sắp xếp tháng đã chọn (nhỏ -> lớn)
             $sortedMonths = array_map('intval', $selectedMonths);
@@ -431,6 +684,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_plan'])) {
             
             // Lưu kế hoạch
             $stmt->execute([
+                ':nam' => $nam,
                 ':stt' => $stt,
                 ':ten_thietbi' => $thietbi['tenthietbi'],
                 ':ky_hieu' => $thietbi['tenviettat'] ?? '',
@@ -452,8 +706,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_plan'])) {
                     'stt' => $stt,
                     'ten_thietbi' => $thietbi['tenthietbi'],
                     'mavattu' => $thietbi['mavattu'] ?? '',
-                    'thang_thuchien' => (int)$selectedMonth,
-                    'nam_kehoach' => 2026
+                    'thang_thuchien' => $thang1,
+                    'nam_kehoach' => $nam
                 ]
             );
             
@@ -461,7 +715,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_plan'])) {
         }
         
         $db->commit();
-        $success = "Đã lưu thành công {$count} kế hoạch kiểm định năm 2026!";
+        $success = $count + $removed > 0
+            ? "Đã lưu {$count} kế hoạch kiểm định năm {$nam}" . ($removed > 0 ? ", đã xóa {$removed} kế hoạch do bỏ chọn hết tháng" : '') . '!'
+            : "Không có thay đổi kế hoạch kiểm định năm {$nam}.";
         
     } catch (Exception $e) {
         $db->rollBack();
@@ -472,11 +728,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_plan'])) {
 
 // Lấy danh sách thiết bị
 $search = $_GET['search'] ?? '';
-$loaitb = $_GET['loaitb'] ?? '';
-$bophansh = $_GET['bophansh'] ?? '';
-$hosoFilter = ($_GET['hoso'] ?? '') === 'co' ? 'co' : '';
+$loaitb = $teamMode ? '' : ($_GET['loaitb'] ?? '');
+$bophansh = $teamScope !== null ? '' : ($_GET['bophansh'] ?? '');
+$hosoFilter = (!$teamMode && ($_GET['hoso'] ?? '') === 'co') ? 'co' : '';
 $kehoachFilter = $_GET['kehoach'] ?? ''; // 'all', 'co', 'chua'
-$sortOrder = $_GET['sort'] ?? 'default'; // 'default', 'doith'
+$sortOrder = $teamMode ? 'default' : ($_GET['sort'] ?? 'default'); // 'default', 'doith'
 $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
 $limit = 50;
 $offset = ($page - 1) * $limit;
@@ -515,8 +771,15 @@ if ($loaitb === '1-5') {
     $params[':loaitb'] = $loaitb;
 }
 
-if ($bophansh === '__dvl_tonghop__') {
-    $where[] = "bophansh IN ('CNC', 'TH', 'DVLTH')";
+if ($teamScope !== null) {
+    $scopePlaceholders = [];
+    foreach ($teamScope as $i => $value) {
+        $scopePlaceholders[] = ':team_scope' . $i;
+        $params[':team_scope' . $i] = $value;
+    }
+    $where[] = 'UPPER(TRIM(bophansh)) IN (' . implode(',', $scopePlaceholders) . ')';
+} elseif ($bophansh === '__dvl_tonghop__') {
+    $where[] = "bophansh IN ('CNC', 'TH', 'DVLTH', 'ĐVLTH')";
 } elseif ($bophansh) {
     $where[] = "bophansh = :bophansh";
     $params[':bophansh'] = $bophansh;
@@ -548,10 +811,10 @@ if ($havingClause) {
             GROUP_CONCAT(DISTINCT k.thang_thuchien ORDER BY k.thang_thuchien) as planned_months,
             COUNT(DISTINCT h.stt) as inspection_count
         FROM thietbihckd_iso t
-        LEFT JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = 2026
+        LEFT JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = $nam
         LEFT JOIN hosohckd_iso h ON (h.thietbi_stt = t.stt
             OR (h.thietbi_stt IS NULL AND h.tenmay = t.mavattu))
-            AND YEAR(h.ngayhc) = 2026
+            AND YEAR(h.ngayhc) = $nam
         WHERE $whereClause
         GROUP BY t.stt
         $havingClause
@@ -580,10 +843,10 @@ $sql = "SELECT t.*,
         GROUP_CONCAT(DISTINCT MONTH(h.ngayhc) ORDER BY h.ngayhc) as inspected_months,
         COUNT(DISTINCT h.stt) as inspection_count
         FROM thietbihckd_iso t
-        LEFT JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = 2026
+        LEFT JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = $nam
         LEFT JOIN hosohckd_iso h ON (h.thietbi_stt = t.stt
             OR (h.thietbi_stt IS NULL AND h.tenmay = t.mavattu))
-            AND YEAR(h.ngayhc) = 2026
+            AND YEAR(h.ngayhc) = $nam
         WHERE $whereClause
         GROUP BY t.stt
         $havingClause
@@ -610,6 +873,21 @@ if ($sortOrder === 'doith') {
     });
 }
 
+// Chế độ Đội: các tháng đã kiểm định của năm trước (để đối chiếu khi lập kế hoạch)
+$prevInspected = [];
+if ($teamMode && $thietbiList) {
+    $prevIds = implode(',', array_map(static fn($row) => (int)$row['stt'], $thietbiList));
+    $stmtPrev = $db->prepare("SELECT t.stt, MONTH(h.ngayhc) AS thang
+        FROM thietbihckd_iso t
+        JOIN hosohckd_iso h ON (h.thietbi_stt = t.stt OR (h.thietbi_stt IS NULL AND h.tenmay = t.mavattu))
+        WHERE t.stt IN ($prevIds) AND h.ngayhc >= :start AND h.ngayhc < :end
+        GROUP BY t.stt, MONTH(h.ngayhc)");
+    $stmtPrev->execute([':start' => sprintf('%04d-01-01', $nam - 1), ':end' => sprintf('%04d-01-01', $nam)]);
+    foreach ($stmtPrev->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $prevInspected[(int)$row['stt']][(int)$row['thang']] = true;
+    }
+}
+
 // Thống kê trên toàn bộ kết quả lọc (không phụ thuộc phân trang)
 $statsSql = "SELECT t.stt,
         GROUP_CONCAT(DISTINCT k.thang_thuchien) as planned_months,
@@ -617,10 +895,10 @@ $statsSql = "SELECT t.stt,
         GROUP_CONCAT(DISTINCT MONTH(h.ngayhc)) as inspected_months,
         COUNT(DISTINCT h.stt) as inspection_count
         FROM thietbihckd_iso t
-        LEFT JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = 2026
+        LEFT JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = $nam
         LEFT JOIN hosohckd_iso h ON (h.thietbi_stt = t.stt
             OR (h.thietbi_stt IS NULL AND h.tenmay = t.mavattu))
-            AND YEAR(h.ngayhc) = 2026
+            AND YEAR(h.ngayhc) = $nam
         WHERE $whereClause
         GROUP BY t.stt
         $havingClause";
@@ -641,11 +919,14 @@ $stats['planned_not_inspected'] = $stats['planned'] - $stats['planned_inspected'
 $pctOfTotal = $stats['total'] > 0 ? round($stats['inspected'] * 100 / $stats['total'], 1) : 0;
 $pctOfPlanned = $stats['planned'] > 0 ? round($stats['planned_inspected'] * 100 / $stats['planned'], 1) : 0;
 // Lấy danh sách loại TB và bộ phận
+$loaiTBOptions = getLoaiThietBiOptions($db);
 $loaiTBList = $db->query("SELECT DISTINCT loaitb FROM thietbihckd_iso WHERE loaitb != '' ORDER BY loaitb")->fetchAll(PDO::FETCH_COLUMN);
 $boPhanList = $db->query("SELECT DISTINCT bophansh FROM thietbihckd_iso WHERE bophansh != '' ORDER BY bophansh")->fetchAll(PDO::FETCH_COLUMN);
 
 // Set title for header
-$title = 'Danh mục thiết bị, mẫu chuẩn/vật chuẩn yêu cầu hiệu chuẩn/kiểm định, kiểm tra - Năm 2026';
+$title = ($teamMode ? 'Kế hoạch kiểm định của Đội - Năm ' : 'Danh mục thiết bị, mẫu chuẩn/vật chuẩn yêu cầu hiệu chuẩn/kiểm định, kiểm tra - Năm ') . $nam;
+$thongkeBophan = $teamScope !== null ? implode('+', $teamScope) : '';
+$exportBophansh = $teamScope !== null ? (count($teamScope) > 1 ? '__dvl_tonghop__' : $teamScope[0]) : $bophansh;
 require_once __DIR__ . '/views/layouts/header.php';
 ?>
 
@@ -674,6 +955,16 @@ require_once __DIR__ . '/views/layouts/header.php';
             color: #28a745; 
             font-size: 14px; 
             font-weight: bold; 
+            pointer-events: none;
+        }
+        .month-cell .prev-mark {
+            position: absolute;
+            bottom: 1px;
+            left: 3px;
+            color: #7b1fa2;
+            font-size: 12px;
+            line-height: 1;
+            text-shadow: 0 0 2px #fff, 0 0 2px #fff;
             pointer-events: none;
         }
         .month-cell input[type="checkbox"] { opacity: 0; position: absolute; pointer-events: none; }
@@ -764,8 +1055,12 @@ require_once __DIR__ . '/views/layouts/header.php';
 
 <div class="bg-white rounded-lg shadow-md p-6 mb-6">
     <div class="flex items-center justify-between mb-4">
+        <?php if ($teamMode): ?>
+        <span></span>
+        <?php else: ?>
         <a href="/iso2/thietbihckd.php" class="back-link">← Quay lại danh sách thiết bị</a>
-        <a href="/iso2/kehoach_thietbi_2026_thongke.php" 
+        <?php endif; ?>
+        <a href="/iso2/kehoach_thietbi_2026_thongke.php?nam=<?= $nam ?><?= $thongkeBophan !== '' ? '&bophan=' . urlencode($thongkeBophan) : '' ?>" 
            class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded flex items-center gap-2 text-sm" 
            style="text-decoration: none;">
             <i class="fas fa-chart-bar"></i> Xem thống kê
@@ -773,16 +1068,36 @@ require_once __DIR__ . '/views/layouts/header.php';
     </div>
     
     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
-        <h1 class="text-2xl font-bold" style="margin:0;">📅 Kế hoạch Kiểm định Thiết bị Năm 2026</h1>
-        <button id="lockBtn" onclick="handleLockToggle()"
-            style="padding:8px 18px; border:none; border-radius:6px; cursor:pointer; font-size:14px; font-weight:bold;
-            background:<?= $isLocked ? '#dc3545' : '#28a745' ?>; color:white;">
-            <?= $isLocked ? '🔒 Đang khóa — Nhấn để mở khóa' : '🔓 Đang mở — Nhấn để khóa' ?>
-        </button>
+        <?php $teamLabel = $teamScope === null ? '' : (in_array('DVLTH', $teamScope, true) ? 'ĐVLTH' : implode('/', $teamScope)); ?>
+        <h1 class="text-2xl font-bold" style="margin:0;">📅 <?= $teamMode ? 'Kế hoạch Kiểm định của Đội' . ($teamLabel !== '' ? ' (' . htmlspecialchars($teamLabel) . ')' : '') : 'Kế hoạch Kiểm định Thiết bị' ?> Năm <?= $nam ?></h1>
+        <div style="display:flex; align-items:center; gap:10px;">
+            <?php if ($canEditYears): ?>
+            <button type="button" onclick="openCreateYearModal()"
+                style="padding:8px 18px; border:none; border-radius:6px; cursor:pointer; font-size:14px; font-weight:bold; background:#2196F3; color:white;">
+                ➕ Tạo dữ liệu năm mới
+            </button>
+            <?php endif; ?>
+            <?php if ($teamMode): ?>
+            <span style="padding:8px 18px; border-radius:6px; font-size:14px; font-weight:bold; background:<?= $isLocked ? '#dc3545' : '#28a745' ?>; color:white;">
+                <?= $isLocked ? '🔒 Năm ' . $nam . ' đã khóa — chỉ xem' : '🔓 Năm ' . $nam . ' đang mở' ?>
+            </span>
+            <?php else: ?>
+            <button id="lockBtn" onclick="handleLockToggle()"
+                style="padding:8px 18px; border:none; border-radius:6px; cursor:pointer; font-size:14px; font-weight:bold;
+                background:<?= $isLocked ? '#dc3545' : '#28a745' ?>; color:white;">
+                <?= $isLocked ? '🔒 Năm ' . $nam . ' đang khóa — Nhấn để mở khóa' : '🔓 Năm ' . $nam . ' đang mở — Nhấn để khóa' ?>
+            </button>
+            <?php endif; ?>
+        </div>
     </div>
+    <?php if ($teamMode && !$planYears): ?>
+    <div style="background:#fff3cd; border:1px solid #ffc107; padding:8px 14px; border-radius:6px; margin-bottom:12px; color:#856404; font-weight:bold;">
+        Quản trị viên chưa tạo kế hoạch cho năm nào nên chưa thể lập kế hoạch.
+    </div>
+    <?php endif; ?>
     <?php if ($isLocked): ?>
     <div style="background:#fff3cd; border:1px solid #ffc107; padding:8px 14px; border-radius:6px; margin-bottom:12px; color:#856404; font-weight:bold;">
-        🔒 Trang đang bị khóa. Không thể chỉnh sửa kế hoạch.
+        🔒 Kế hoạch năm <?= $nam ?> đang bị khóa. Không thể chỉnh sửa kế hoạch năm này.
     </div>
     <?php endif; ?>
         
@@ -796,18 +1111,30 @@ require_once __DIR__ . '/views/layouts/header.php';
         
         <!-- Bộ lọc -->
         <form method="GET" class="filters">
+            <?php
+            $yearOptions = array_unique(array_merge($planYears, [$nam]));
+            rsort($yearOptions);
+            ?>
+            <select name="nam" onchange="this.form.submit()" title="Năm kế hoạch" style="font-weight: bold;">
+                <?php foreach ($yearOptions as $y): ?>
+                    <option value="<?= $y ?>" <?= $y === $nam ? 'selected' : '' ?>><?= file_exists(__DIR__ . '/kehoach_' . $y . '_lock.flag') ? '🔒 ' : '' ?>Năm <?= $y ?></option>
+                <?php endforeach; ?>
+            </select>
             <input type="text" name="search" placeholder="Tìm kiếm thiết bị, số máy, chủ sở hữu..." value="<?= htmlspecialchars($search) ?>">
             
+            <?php if (!$teamMode): ?>
             <select name="loaitb" onchange="this.form.submit()">
                 <option value="">-- Tất cả loại TB --</option>
                 <option value="1-5" <?= $loaitb === '1-5' ? 'selected' : '' ?>>Loại 1, 2, 3, 4, 5</option>
                 <?php foreach ($loaiTBList as $loai): ?>
                     <option value="<?= htmlspecialchars($loai) ?>" <?= $loaitb === $loai ? 'selected' : '' ?>>
-                        <?= htmlspecialchars($loai) ?>
+                        <?= htmlspecialchars(loaiThietBiLabel($loai, $loaiTBOptions)) ?>
                     </option>
                 <?php endforeach; ?>
             </select>
+            <?php endif; ?>
             
+            <?php if ($teamScope === null): ?>
             <select name="bophansh" onchange="this.form.submit()">
                 <option value="">-- Tất cả bộ phận --</option>
                 <option value="__dvl_tonghop__" <?= $bophansh === '__dvl_tonghop__' ? 'selected' : '' ?>>Đội DVL Tổng hợp (CNC+TH+DVLTH)</option>
@@ -817,6 +1144,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                     </option>
                 <?php endforeach; ?>
             </select>
+            <?php endif; ?>
             
             <select name="kehoach" onchange="this.form.submit()">
                 <option value="">-- Tình trạng kế hoạch --</option>
@@ -825,6 +1153,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                 <option value="co_chua_th" <?= $kehoachFilter === 'co_chua_th' ? 'selected' : '' ?>>Đã có kế hoạch và chưa thực hiện</option>
             </select>
 
+            <?php if (!$teamMode): ?>
             <select name="hoso" onchange="this.form.submit()">
                 <option value="">-- Tất cả hồ sơ --</option>
                 <option value="co" <?= $hosoFilter === 'co' ? 'selected' : '' ?>>Có hồ sơ (&gt;0)</option>
@@ -834,14 +1163,15 @@ require_once __DIR__ . '/views/layouts/header.php';
                 <option value="default" <?= $sortOrder === 'default' ? 'selected' : '' ?>>Sắp xếp: Mặc định</option>
                 <option value="doith" <?= $sortOrder === 'doith' ? 'selected' : '' ?>>Sắp xếp: Đội TH</option>
             </select>
+            <?php endif; ?>
             
             <button type="submit">Lọc</button>
-            <a href="kehoach_thietbi_2026.php" style="padding: 8px 16px; background: #6c757d; color: white; text-decoration: none; border-radius: 4px;">Reset</a>
-            <a href="export_kehoach_2026_excel.php?<?= http_build_query(['search' => $search, 'loaitb' => $loaitb, 'bophansh' => $bophansh, 'kehoach' => $kehoachFilter, 'sort' => $sortOrder]) ?>" 
+            <a href="<?= $selfScript ?>?nam=<?= $nam ?>" style="padding: 8px 16px; background: #6c757d; color: white; text-decoration: none; border-radius: 4px;">Reset</a>
+            <a href="export_kehoach_2026_excel.php?<?= http_build_query(['nam' => $nam, 'search' => $search, 'loaitb' => $loaitb, 'bophansh' => $exportBophansh, 'kehoach' => $kehoachFilter, 'sort' => $sortOrder]) ?>" 
                style="padding: 8px 16px; background: #28a745; color: white; text-decoration: none; border-radius: 4px; margin-left: auto;">
                 📊 Xuất Excel
             </a>
-            <a href="export_kehoach_2026_word.php?<?= http_build_query(['search' => $search, 'loaitb' => $loaitb, 'bophansh' => $bophansh, 'kehoach' => $kehoachFilter, 'sort' => $sortOrder]) ?>" 
+            <a href="export_kehoach_2026_word.php?<?= http_build_query(['nam' => $nam, 'search' => $search, 'loaitb' => $loaitb, 'bophansh' => $exportBophansh, 'kehoach' => $kehoachFilter, 'sort' => $sortOrder]) ?>" 
                style="padding: 8px 16px; background: #007bff; color: white; text-decoration: none; border-radius: 4px;">
                 📝 Xuất Word
             </a>
@@ -857,16 +1187,32 @@ require_once __DIR__ . '/views/layouts/header.php';
                 </div>
                 <div style="display: flex; align-items: center; gap: 5px;">
                     <span style="color: #28a745; font-size: 20px; font-weight: bold;">✓</span>
-                    <span>Thiết bị đã kiểm định trong năm 2026</span>
+                    <span>Thiết bị đã kiểm định trong năm <?= $nam ?></span>
                 </div>
                 <div style="display: flex; align-items: center; gap: 5px;">
                     <span style="display: inline-block; width: 20px; height: 20px; background: #2196F3;"></span>
                     <span>Tháng đã lập kế hoạch</span>
                 </div>
+                <?php if ($teamMode): ?>
+                <div style="display: flex; align-items: center; gap: 5px;">
+                    <span style="color: #7b1fa2; font-size: 18px;">◆</span>
+                    <span>Tháng đã kiểm định năm <?= $nam - 1 ?></span>
+                </div>
+                <?php endif; ?>
             </div>
         </div>
+
+        <?php if ($canAddDevice && !$isLocked): ?>
+        <div style="margin: 15px 0;">
+            <button type="button" onclick="openAddDeviceModal()"
+                style="padding:8px 18px; border:none; border-radius:6px; cursor:pointer; font-size:14px; font-weight:bold; background:#ff9800; color:white;">
+                ➕ Thêm thiết bị
+            </button>
+        </div>
+        <?php endif; ?>
         
         <!-- Bulk action button -->
+        <?php if (!$teamMode): ?>
         <div id="bulkActionBar" style="margin: 15px 0; display: <?= $isLocked ? 'none' : 'flex' ?>; align-items: center; gap: 10px;">
             <button type="button" 
                     id="bulkDeleteBtn" 
@@ -885,19 +1231,23 @@ require_once __DIR__ . '/views/layouts/header.php';
                 ☐ Bỏ chọn tất cả
             </button>
         </div>
+        <?php endif; ?>
         
         <!-- Form nhập kế hoạch -->
         <form method="POST">
+            <input type="hidden" name="nam" value="<?= $nam ?>">
             <div class="table-wrapper">
                 <table>
                     <thead>
                         <tr>
+                            <?php if (!$teamMode): ?>
                             <th rowspan="2" style="width: 2%; <?= $isLocked ? 'display:none;' : '' ?>" id="thCheckboxCol">
                                 <input type="checkbox" 
                                        id="selectAllCheckbox" 
                                        onchange="toggleSelectAll(this)"
                                        title="Chọn/Bỏ chọn tất cả">
                             </th>
+                            <?php endif; ?>
                             <th rowspan="2" style="width: 3%;">STT</th>
                             <th rowspan="2" style="width: 18%;">Tên thiết bị, mẫu chuẩn/Vật chuẩn</th>
                             <th rowspan="2" style="width: 8%;">Ký/Mã hiệu</th>
@@ -920,7 +1270,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                     <tbody>
                         <?php if (empty($thietbiList)): ?>
                             <tr>
-                                <td colspan="23" style="text-align: center; padding: 20px;">
+                                <td colspan="<?= $teamMode ? 22 : 23 ?>" style="text-align: center; padding: 20px;">
                                     Không có thiết bị nào. Vui lòng thêm thiết bị vào hệ thống trước.
                                 </td>
                             </tr>
@@ -934,6 +1284,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                                 $hasInspection = (int)($tb['inspection_count'] ?? 0) > 0;
                             ?>
                             <tr>
+                                <?php if (!$teamMode): ?>
                                 <td style="text-align: center; <?= $isLocked ? 'display:none;' : '' ?>" class="td-checkbox-col">
                                     <input type="checkbox" 
                                            class="row-checkbox" 
@@ -941,6 +1292,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                                            data-ten="<?= htmlspecialchars($tb['tenthietbi']) ?>"
                                            onchange="updateBulkDeleteButton()">
                                 </td>
+                                <?php endif; ?>
                                 <td><?= $displaySTT++ ?></td>
                                 <td><a href="/iso2/bangcanhbao.php?action=formhoso&mavattu=<?= urlencode($tb['mavattu'] ?? '') ?>&stt=<?= (int)$tb['stt'] ?>" target="_blank" style="color:#1565c0;text-decoration:none;" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'"><?= htmlspecialchars($tb['tenthietbi']) ?></a></td>
                                 <td><?= htmlspecialchars($tb['tenviettat'] ?? '') ?></td>
@@ -956,8 +1308,12 @@ require_once __DIR__ . '/views/layouts/header.php';
                                 <?php for ($month = 1; $month <= 12; $month++): 
                                     $isInspected = in_array((string)$month, $inspectedMonths);
                                     $cellClass = $isInspected ? 'month-cell month-inspected' : 'month-cell';
+                                    $wasInspectedPrev = isset($prevInspected[(int)$tb['stt']][$month]);
+                                    $cellTitle = [];
+                                    if ($isInspected) $cellTitle[] = 'Đã kiểm định tháng ' . $month;
+                                    if ($wasInspectedPrev) $cellTitle[] = 'Đã kiểm định tháng ' . $month . ' năm ' . ($nam - 1);
                                 ?>
-                                    <td class="<?= $cellClass ?>" <?= $isInspected ? 'title="Đã kiểm định tháng ' . $month . '"' : '' ?>>
+                                    <td class="<?= $cellClass ?>" <?= $cellTitle ? 'title="' . htmlspecialchars(implode(' | ', $cellTitle)) . '"' : '' ?>>
                                         <input type="checkbox" 
                                                name="thietbi[<?= (int)$tb['stt'] ?>][]" 
                                                value="<?= $month ?>"
@@ -965,6 +1321,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                                                <?= in_array((string)$month, $plannedMonths) || in_array((string)$month, $plannedMonthsDot2) ? 'checked' : '' ?>
                                                <?= $isLocked ? 'disabled' : '' ?>>
                                         <?= $isInspected ? '<span class="check-mark">✓</span>' : '' ?>
+                                        <?= $wasInspectedPrev ? '<span class="prev-mark">◆</span>' : '' ?>
                                     </td>
                                 <?php endfor; ?>
                                 <td>
@@ -977,7 +1334,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                                 <td style="text-align: center;">
                                     <?php if ($hasInspection): ?>
                                         <span style="font-size: 20px; color: #28a745;" 
-                                              title="Đã kiểm định <?= count($inspectedMonths) ?> lần trong năm 2026 (tháng: <?= implode(', ', $inspectedMonths) ?>)">
+                                              title="Đã kiểm định <?= count($inspectedMonths) ?> lần trong năm <?= $nam ?> (tháng: <?= implode(', ', $inspectedMonths) ?>)">
                                             ✓
                                         </span>
                                     <?php else: ?>
@@ -1024,7 +1381,7 @@ require_once __DIR__ . '/views/layouts/header.php';
             
             <div class="action-buttons">
                 <button type="submit" name="save_plan" class="btn-save" id="btnSavePlan" <?= $isLocked ? 'disabled style="opacity:0.5; cursor:not-allowed;"' : '' ?>>💾 Lưu</button>
-                <a href="/iso2/thietbihckd.php" style="padding: 8px 16px; background: #6c757d; color: white; text-decoration: none; border-radius: 4px; font-size: 14px;">Hủy</a>
+                <a href="<?= $selfScript ?>?<?= htmlspecialchars(http_build_query(['nam' => $nam] + array_intersect_key($_GET, array_flip(['search', 'loaitb', 'bophansh', 'kehoach', 'hoso', 'sort', 'page'])))) ?>" style="padding: 8px 16px; background: #6c757d; color: white; text-decoration: none; border-radius: 4px; font-size: 14px;">Hủy</a>
             </div>
         </form>
         
@@ -1078,9 +1435,9 @@ require_once __DIR__ . '/views/layouts/header.php';
         <div style="margin-top: 20px; padding: 15px; text-align: center;">
             <div style="display: inline-flex; gap: 5px; align-items: center;">
                 <?php if ($page > 1): ?>
-                    <a href="?page=1<?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?><?= $kehoachFilter ? '&kehoach='.urlencode($kehoachFilter) : '' ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
+                    <a href="?nam=<?= $nam ?>&page=1<?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?><?= $kehoachFilter ? '&kehoach='.urlencode($kehoachFilter) : '' ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
                        style="padding: 8px 12px; background: #007bff; color: white; text-decoration: none; border-radius: 4px;">« Đầu</a>
-                    <a href="?page=<?= $page - 1 ?><?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?><?= $kehoachFilter ? '&kehoach='.urlencode($kehoachFilter) : '' ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
+                    <a href="?nam=<?= $nam ?>&page=<?= $page - 1 ?><?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?><?= $kehoachFilter ? '&kehoach='.urlencode($kehoachFilter) : '' ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
                        style="padding: 8px 12px; background: #007bff; color: white; text-decoration: none; border-radius: 4px;">‹ Trước</a>
                 <?php endif; ?>
                 
@@ -1089,9 +1446,9 @@ require_once __DIR__ . '/views/layouts/header.php';
                 </span>
                 
                 <?php if ($page < $totalPages): ?>
-                    <a href="?page=<?= $page + 1 ?><?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?><?= $kehoachFilter ? '&kehoach='.urlencode($kehoachFilter) : '' ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
+                    <a href="?nam=<?= $nam ?>&page=<?= $page + 1 ?><?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?><?= $kehoachFilter ? '&kehoach='.urlencode($kehoachFilter) : '' ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
                        style="padding: 8px 12px; background: #007bff; color: white; text-decoration: none; border-radius: 4px;">Sau ›</a>
-                    <a href="?page=<?= $totalPages ?><?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?><?= $kehoachFilter ? '&kehoach='.urlencode($kehoachFilter) : '' ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
+                    <a href="?nam=<?= $nam ?>&page=<?= $totalPages ?><?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?><?= $kehoachFilter ? '&kehoach='.urlencode($kehoachFilter) : '' ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
                        style="padding: 8px 12px; background: #007bff; color: white; text-decoration: none; border-radius: 4px;">Cuối »</a>
                 <?php endif; ?>
             </div>
@@ -1102,10 +1459,10 @@ require_once __DIR__ . '/views/layouts/header.php';
     <div id="filesModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:10000; align-items:center; justify-content:center;">
         <div style="background:#fff; border-radius:8px; padding:20px; width:640px; max-width:95vw; max-height:90vh; overflow:auto;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                <h3 style="margin:0; font-size:16px;">📎 Hồ sơ KDHC<?= 2026 ?>: <span id="filesModalTitle"></span></h3>
+                <h3 style="margin:0; font-size:16px;">📎 Hồ sơ KDHC<?= KEHOACH_NAM ?>: <span id="filesModalTitle"></span></h3>
                 <button type="button" onclick="closeFilesModal()" style="border:none; background:none; font-size:22px; cursor:pointer;">×</button>
             </div>
-            <div id="filesUploadBox" style="margin-bottom:12px; <?= $isLocked ? 'display:none;' : '' ?>">
+            <div id="filesUploadBox" style="margin-bottom:12px; <?= ($isLocked || $teamMode) ? 'display:none;' : '' ?>">
                 <input type="file" id="filesInput" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,image/*,application/pdf">
                 <button type="button" onclick="uploadFiles()" style="padding:6px 14px; background:#28a745; color:#fff; border:none; border-radius:4px; cursor:pointer;">⬆ Tải lên</button>
                 <div style="font-size:12px; color:#666; margin-top:4px;">Ảnh (jpg, png, gif, webp) hoặc PDF, tối đa 20MB/file. Ảnh tự giảm cạnh dài tối đa 1920 px, không phóng to; JPEG/WebP nén chất lượng 85%, PNG/GIF giữ định dạng (GIF lưu ảnh tĩnh). PDF giữ nguyên.</div>
@@ -1115,12 +1472,20 @@ require_once __DIR__ . '/views/layouts/header.php';
     </div>
 
     <script>
-        const FILES_LOCKED = <?= $isLocked ? 'true' : 'false' ?>;
+        const FILES_LOCKED = <?= ($isLocked || $teamMode) ? 'true' : 'false' ?>;
+        const PAGE_NAM = <?= $nam ?>;
         let currentFilesStt = null;
         let currentFilesBtn = null;
 
         function filesRequest(formData) {
-            return fetch(window.location.pathname, { method: 'POST', body: formData }).then(r => r.json());
+            formData.append('nam', PAGE_NAM);
+            return fetch(window.location.pathname, { method: 'POST', body: formData }).then(r => r.text().then(text => {
+                try {
+                    return JSON.parse(text);
+                } catch (e) {
+                    throw new Error('Máy chủ trả về lỗi (HTTP ' + r.status + ')');
+                }
+            }));
         }
 
         function openFilesModal(btn) {
@@ -1180,21 +1545,34 @@ require_once __DIR__ . '/views/layouts/header.php';
             });
         }
 
-        function uploadFiles() {
+        // Tải từng file riêng để không vượt post_max_size của máy chủ khi chọn nhiều ảnh lớn
+        async function uploadFiles() {
             const input = document.getElementById('filesInput');
             if (!input.files.length) {
                 alert('Vui lòng chọn file!');
                 return;
             }
-            const fd = new FormData();
-            fd.append('ajax_file_action', 'upload');
-            fd.append('stt', currentFilesStt);
-            Array.from(input.files).forEach(f => fd.append('files[]', f));
-            filesRequest(fd).then(d => {
-                showToast(d.message, d.success ? 'success' : 'error');
-                if (d.files) renderFiles(d.files);
-                if (d.success) input.value = '';
-            }).catch(() => showToast('Lỗi tải file lên', 'error'));
+            const files = Array.from(input.files);
+            let saved = 0;
+            const errors = [];
+            for (const f of files) {
+                const fd = new FormData();
+                fd.append('ajax_file_action', 'upload');
+                fd.append('stt', currentFilesStt);
+                fd.append('files[]', f);
+                try {
+                    const d = await filesRequest(fd);
+                    if (d.success) saved++;
+                    else if (!errors.includes(d.message)) errors.push(d.message || (f.name + ': lỗi tải lên'));
+                    if (d.files) renderFiles(d.files);
+                } catch (e) {
+                    errors.push(f.name + ': ' + e.message);
+                }
+            }
+            if (saved > 0) input.value = '';
+            const message = (saved > 0 ? 'Đã tải lên ' + saved + '/' + files.length + ' file' : '')
+                + (errors.length ? (saved > 0 ? '. ' : '') + 'Lỗi: ' + errors.join('; ') : '');
+            showToast(message, errors.length ? 'error' : 'success');
         }
 
         function deleteFile(name, original) {
@@ -1239,7 +1617,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                 headers: {
                     'Content-Type': 'application/x-www-form-urlencoded',
                 },
-                body: 'ajax_save=1&stt=' + encodeURIComponent(stt) + 
+                body: 'ajax_save=1&nam=' + PAGE_NAM + '&stt=' + encodeURIComponent(stt) + 
                       '&thang_thuchien=' + encodeURIComponent(thang1) + 
                       '&thang_dot2=' + encodeURIComponent(thang2) +
                       '&donvi_thuchien=' + encodeURIComponent(donviThuchien) +
@@ -1302,7 +1680,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                 headers: {
                     'Content-Type': 'application/x-www-form-urlencoded',
                 },
-                body: 'ajax_delete=1&stt=' + encodeURIComponent(stt)
+                body: 'ajax_delete=1&nam=' + PAGE_NAM + '&stt=' + encodeURIComponent(stt)
             })
             .then(response => {
                 if (!response.ok) {
@@ -1454,6 +1832,7 @@ require_once __DIR__ . '/views/layouts/header.php';
             // Build POST data
             const formData = new URLSearchParams();
             formData.append('ajax_bulk_delete', '1');
+            formData.append('nam', PAGE_NAM);
             sttList.forEach(stt => formData.append('stt_list[]', stt));
             
             // Send AJAX request
@@ -1642,10 +2021,234 @@ require_once __DIR__ . '/views/layouts/header.php';
         });
     </script>
 
+    <!-- Add Device Modal -->
+    <?php if ($canAddDevice): ?>
+    <?php
+    // Danh sách bộ phận lấy từ donvi_iso (như form thêm thiết bị HC/KĐ), bổ sung các bộ phận đang dùng trong thietbihckd_iso
+    $addDeviceBoPhan = [];
+    foreach ($db->query("SELECT madv, tendv FROM donvi_iso WHERE madv != '' AND tendv != '' ORDER BY tendv ASC")->fetchAll(PDO::FETCH_ASSOC) as $dv) {
+        $addDeviceBoPhan[trim((string)$dv['madv'])] = trim((string)$dv['madv']) . ' - ' . trim((string)$dv['tendv']);
+    }
+    foreach ($boPhanList as $bp) {
+        $addDeviceBoPhan[trim((string)$bp)] ??= trim((string)$bp);
+    }
+    // TH và CNC đã gộp vào DVLTH nên không cho chọn; chỉ giữ một cách viết (ưu tiên ĐVLTH)
+    foreach (array_keys($addDeviceBoPhan) as $code) {
+        $upper = strtoupper((string)$code);
+        if ($upper === 'TH' || $upper === 'CNC' || ($upper === 'DVLTH' && isset($addDeviceBoPhan['ĐVLTH']))) {
+            unset($addDeviceBoPhan[$code]);
+        }
+    }
+    if ($teamScope !== null) {
+        $addDeviceBoPhan = array_filter(
+            $addDeviceBoPhan,
+            static fn($label, $code) => in_array(strtoupper((string)$code), $teamScope, true),
+            ARRAY_FILTER_USE_BOTH
+        );
+        if (!$addDeviceBoPhan) {
+            $fallback = in_array('DVLTH', $teamScope, true) ? 'ĐVLTH' : (string)$teamScope[0];
+            $addDeviceBoPhan[$fallback] = $fallback;
+        }
+    }
+    $addDeviceDefault = $bophansh !== '' && isset($addDeviceBoPhan[$bophansh]) ? $bophansh : (string)array_key_first($addDeviceBoPhan);
+    $addDeviceLoai = [];
+    foreach ($loaiTBOptions as $loaiId => $loaiTen) {
+        $addDeviceLoai[(string)$loaiId] = $loaiId . ' - ' . $loaiTen;
+    }
+    foreach ($loaiTBList as $loai) {
+        $addDeviceLoai[(string)$loai] ??= (string)$loai;
+    }
+    $fieldStyle = 'width:100%; padding:7px 10px; border:1px solid #ccc; border-radius:5px; font-size:14px; box-sizing:border-box;';
+    ?>
+    <div id="addDeviceModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center;">
+        <div style="background:white; padding:24px; border-radius:10px; width:560px; max-width:95vw; max-height:92vh; overflow:auto; box-shadow:0 8px 32px rgba(0,0,0,0.25);">
+            <h3 style="margin:0 0 6px 0; color:#333;">➕ Thêm thiết bị vào danh mục</h3>
+            <p style="margin:0 0 14px 0; color:#666; font-size:13px;">Thiết bị mới được lưu vào danh mục thiết bị HC/KĐ và hiện trong danh sách để lập kế hoạch năm <?= $nam ?>.</p>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px 14px;">
+                <div style="grid-column:1 / -1;">
+                    <label style="font-size:13px;">Tên thiết bị *</label>
+                    <input type="text" id="addDevTen" style="<?= $fieldStyle ?>">
+                </div>
+                <div>
+                    <label style="font-size:13px;">Ký/Mã hiệu</label>
+                    <input type="text" id="addDevKyHieu" placeholder="Để trống = số máy" style="<?= $fieldStyle ?>">
+                </div>
+                <div>
+                    <label style="font-size:13px;">Số máy *</label>
+                    <input type="text" id="addDevSoMay" style="<?= $fieldStyle ?>">
+                </div>
+                <div>
+                    <label style="font-size:13px;">Mã vật tư</label>
+                    <input type="text" id="addDevMaVatTu" placeholder="Để trống = số máy" style="<?= $fieldStyle ?>">
+                </div>
+                <div>
+                    <label style="font-size:13px;">Nước/Hãng SX</label>
+                    <input type="text" id="addDevHangSx" style="<?= $fieldStyle ?>">
+                </div>
+                <div>
+                    <label style="font-size:13px;">Loại TB</label>
+                    <select id="addDevLoai" style="<?= $fieldStyle ?>">
+                        <?php foreach ($addDeviceLoai as $loaiId => $loaiLabel): ?>
+                            <option value="<?= htmlspecialchars((string)$loaiId) ?>" <?= (string)$loaiId === '1' ? 'selected' : '' ?>><?= htmlspecialchars($loaiLabel) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label style="font-size:13px;">Bộ phận sử dụng *</label>
+                    <select id="addDevBoPhan" style="<?= $fieldStyle ?>">
+                        <?php foreach ($addDeviceBoPhan as $code => $label): ?>
+                            <option value="<?= htmlspecialchars((string)$code) ?>" <?= (string)$code === $addDeviceDefault ? 'selected' : '' ?>><?= htmlspecialchars($label) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div style="grid-column:1 / -1;">
+                    <label style="font-size:13px;">Chủ sở hữu</label>
+                    <input type="text" id="addDevChuSoHuu" placeholder="Để trống = bộ phận sử dụng" style="<?= $fieldStyle ?>">
+                </div>
+            </div>
+            <div id="addDeviceError" style="color:#dc3545; font-size:13px; margin-top:10px; display:none;"></div>
+            <div style="display:flex; gap:10px; margin-top:16px; justify-content:flex-end;">
+                <button type="button" onclick="closeAddDeviceModal()" style="padding:7px 16px; background:#6c757d; color:white; border:none; border-radius:5px; cursor:pointer;">Hủy</button>
+                <button type="button" id="addDeviceSubmit" onclick="submitAddDevice()" style="padding:7px 16px; background:#ff9800; color:white; border:none; border-radius:5px; cursor:pointer; font-weight:bold;">Thêm thiết bị</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    function openAddDeviceModal() {
+        document.getElementById('addDeviceError').style.display = 'none';
+        document.getElementById('addDeviceModal').style.display = 'flex';
+        document.getElementById('addDevTen').focus();
+    }
+
+    function closeAddDeviceModal() {
+        document.getElementById('addDeviceModal').style.display = 'none';
+    }
+
+    function submitAddDevice() {
+        const value = id => document.getElementById(id).value.trim();
+        const errEl = document.getElementById('addDeviceError');
+        const btn = document.getElementById('addDeviceSubmit');
+        errEl.style.display = 'none';
+        if (!value('addDevTen') || !value('addDevSoMay') || !value('addDevBoPhan')) {
+            errEl.textContent = 'Tên thiết bị, số máy và bộ phận sử dụng không được để trống.';
+            errEl.style.display = 'block';
+            return;
+        }
+
+        const fd = new FormData();
+        fd.append('ajax_add_device', '1');
+        fd.append('nam', PAGE_NAM);
+        fd.append('tenthietbi', value('addDevTen'));
+        fd.append('tenviettat', value('addDevKyHieu'));
+        fd.append('somay', value('addDevSoMay'));
+        fd.append('mavattu', value('addDevMaVatTu'));
+        fd.append('hangsx', value('addDevHangSx'));
+        fd.append('loaitb', value('addDevLoai'));
+        fd.append('bophansh', value('addDevBoPhan'));
+        fd.append('chusohuu', value('addDevChuSoHuu'));
+        btn.disabled = true;
+        fetch(window.location.pathname, { method: 'POST', body: fd })
+            .then(r => r.text().then(text => {
+                try { return JSON.parse(text); } catch (e) { throw new Error('Máy chủ trả về lỗi (HTTP ' + r.status + ')'); }
+            }))
+            .then(data => {
+                if (data.success) {
+                    window.location.href = window.location.pathname + '?nam=' + PAGE_NAM + '&search=' + encodeURIComponent(data.somay);
+                } else {
+                    errEl.textContent = data.message || 'Lỗi không xác định';
+                    errEl.style.display = 'block';
+                }
+            })
+            .catch(e => {
+                errEl.textContent = e.message || 'Lỗi kết nối!';
+                errEl.style.display = 'block';
+            })
+            .finally(() => { btn.disabled = false; });
+    }
+    </script>
+    <?php endif; ?>
+
+    <!-- Create Year Modal -->
+    <?php $latestYear = max($yearOptions); ?>
+    <div id="createYearModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center;">
+        <div style="background:white; padding:28px; border-radius:10px; width:460px; max-width:95vw; box-shadow:0 8px 32px rgba(0,0,0,0.25);">
+            <h3 style="margin:0 0 12px 0; color:#333;">➕ Tạo dữ liệu năm mới</h3>
+            <p style="margin:0 0 14px 0; color:#666; font-size:13px; line-height:1.5;">
+                Sao chép tháng kế hoạch và nơi thực hiện của năm nguồn sang năm mới. Thiết bị không có kế hoạch ở năm nguồn
+                nhưng có kiểm định trong năm đó sẽ lấy tháng đã kiểm định (tối đa 2 tháng đầu) làm kế hoạch.
+                Thiết bị đã có kế hoạch ở năm mới được giữ nguyên.
+            </p>
+            <label style="display:block; font-size:13px; margin-bottom:4px;">Sao chép từ năm</label>
+            <select id="createYearSource" style="width:100%; padding:8px; border:1px solid #ccc; border-radius:5px; margin-bottom:12px;">
+                <?php foreach ($yearOptions as $y): ?>
+                    <option value="<?= $y ?>" <?= $y === $latestYear ? 'selected' : '' ?>><?= $y ?></option>
+                <?php endforeach; ?>
+            </select>
+            <label style="display:block; font-size:13px; margin-bottom:4px;">Tạo cho năm</label>
+            <input type="number" id="createYearTarget" min="<?= KEHOACH_NAM_MIN ?>" max="<?= KEHOACH_NAM_MAX ?>" value="<?= min($latestYear + 1, KEHOACH_NAM_MAX) ?>"
+                style="width:100%; padding:8px; border:1px solid #ccc; border-radius:5px; box-sizing:border-box;">
+            <div id="createYearError" style="color:#dc3545; font-size:13px; margin-top:8px; display:none;"></div>
+            <div style="display:flex; gap:10px; margin-top:16px; justify-content:flex-end;">
+                <button type="button" onclick="closeCreateYearModal()" style="padding:7px 16px; background:#6c757d; color:white; border:none; border-radius:5px; cursor:pointer;">Hủy</button>
+                <button type="button" id="createYearSubmit" onclick="submitCreateYear()" style="padding:7px 16px; background:#2196F3; color:white; border:none; border-radius:5px; cursor:pointer; font-weight:bold;">Tạo dữ liệu</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    function openCreateYearModal() {
+        document.getElementById('createYearError').style.display = 'none';
+        document.getElementById('createYearModal').style.display = 'flex';
+    }
+
+    function closeCreateYearModal() {
+        document.getElementById('createYearModal').style.display = 'none';
+    }
+
+    function submitCreateYear() {
+        const source = document.getElementById('createYearSource').value;
+        const target = document.getElementById('createYearTarget').value;
+        const errEl = document.getElementById('createYearError');
+        const btn = document.getElementById('createYearSubmit');
+        errEl.style.display = 'none';
+        if (!/^\d{4}$/.test(target) || target === source) {
+            errEl.textContent = 'Năm mới phải gồm 4 chữ số và khác năm nguồn.';
+            errEl.style.display = 'block';
+            return;
+        }
+        if (!confirm('Tạo dữ liệu kế hoạch năm ' + target + ' từ năm ' + source + '?')) return;
+
+        const fd = new FormData();
+        fd.append('ajax_create_year', '1');
+        fd.append('source_year', source);
+        fd.append('target_year', target);
+        btn.disabled = true;
+        fetch(window.location.pathname, { method: 'POST', body: fd })
+            .then(r => r.text().then(text => {
+                try { return JSON.parse(text); } catch (e) { throw new Error('Máy chủ trả về lỗi (HTTP ' + r.status + ')'); }
+            }))
+            .then(data => {
+                if (data.success) {
+                    alert(data.message);
+                    window.location.href = window.location.pathname + '?nam=' + encodeURIComponent(data.year);
+                } else {
+                    errEl.textContent = data.message || 'Lỗi không xác định';
+                    errEl.style.display = 'block';
+                }
+            })
+            .catch(e => {
+                errEl.textContent = e.message || 'Lỗi kết nối!';
+                errEl.style.display = 'block';
+            })
+            .finally(() => { btn.disabled = false; });
+    }
+    </script>
+
     <!-- Lock/Unlock Modal -->
     <div id="unlockModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center;">
         <div style="background:white; padding:28px; border-radius:10px; min-width:320px; box-shadow:0 8px 32px rgba(0,0,0,0.25);">
-            <h3 style="margin:0 0 16px 0; color:#333;">🔓 Mở khóa trang</h3>
+            <h3 style="margin:0 0 16px 0; color:#333;">🔓 Mở khóa kế hoạch năm <?= $nam ?></h3>
             <p style="margin:0 0 12px 0; color:#666; font-size:14px;">Nhập mật khẩu để mở khóa chỉnh sửa:</p>
             <input type="password" id="unlockPasswordInput" placeholder="Mật khẩu..."
                 style="width:100%; padding:8px 10px; border:1px solid #ccc; border-radius:5px; font-size:14px; box-sizing:border-box;"
@@ -1668,7 +2271,7 @@ require_once __DIR__ . '/views/layouts/header.php';
             setTimeout(() => document.getElementById('unlockPasswordInput').focus(), 50);
         } else {
             // Khóa ngay không cần password
-            if (!confirm('Bạn có chắc muốn khóa trang này? Người dùng sẽ không thể chỉnh sửa kế hoạch.')) return;
+            if (!confirm('Bạn có chắc muốn khóa kế hoạch năm ' + PAGE_NAM + '? Người dùng sẽ không thể chỉnh sửa kế hoạch năm này.')) return;
             toggleLock('lock', '');
         }
     }
@@ -1687,6 +2290,7 @@ require_once __DIR__ . '/views/layouts/header.php';
     function toggleLock(action, password) {
         const fd = new FormData();
         fd.append('ajax_toggle_lock', '1');
+        fd.append('nam', PAGE_NAM);
         fd.append('lock_action', action);
         fd.append('password', password);
 

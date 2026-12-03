@@ -11,6 +11,8 @@ if (!hasPermission('kehoach_kiemdinh.export')) {
 }
 
 $db = getDBConnection();
+require_once __DIR__ . '/includes/kehoach_nam.php';
+$nam = kehoachResolveYear($_GET['nam'] ?? null, kehoachPlanYears($db));
 
 // Lấy filters
 $search = $_GET['search'] ?? '';
@@ -46,7 +48,7 @@ $sql = "SELECT t.*,
         k.thang_thuchien,
         k.donvi_thuchien
         FROM thietbihckd_iso t
-        LEFT JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = 2026
+        LEFT JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = $nam
         WHERE $whereClause
         ORDER BY t.loaitb, t.tenthietbi";
 
@@ -55,7 +57,7 @@ $stmt->execute($params);
 $allData = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Set headers for CSV download
-$filename = 'Ke_hoach_kiem_dinh_2026_' . date('Ymd_His') . '.csv';
+$filename = 'Ke_hoach_kiem_dinh_' . $nam . '_' . date('Ymd_His') . '.csv';
 header('Content-Type: text/csv; charset=UTF-8');
 header('Content-Disposition: attachment;filename="' . $filename . '"');
 header('Cache-Control: max-age=0');

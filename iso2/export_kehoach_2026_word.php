@@ -28,6 +28,8 @@ if (!hasPermission('kehoach_kiemdinh.export')) {
 // Database connection
 require_once __DIR__ . '/config/database.php';
 $db = getDBConnection();
+require_once __DIR__ . '/includes/kehoach_nam.php';
+$nam = kehoachResolveYear($_GET['nam'] ?? null, kehoachPlanYears($db));
 
 // Lấy filters
 $search = $_GET['search'] ?? '';
@@ -53,7 +55,7 @@ if ($loaitb === '1-5') {
 }
 
 if ($bophansh === '__dvl_tonghop__') {
-    $where[] = "t.bophansh IN ('CNC', 'TH', 'DVLTH')";
+    $where[] = "t.bophansh IN ('CNC', 'TH', 'DVLTH', 'ĐVLTH')";
 } elseif ($bophansh) {
     $where[] = "t.bophansh = :bophansh";
     $params[':bophansh'] = $bophansh;
@@ -83,10 +85,10 @@ $sql = "SELECT t.*,
                 AND h_latest.ngayhc IS NOT NULL
         ) as latest_inspection_date
         FROM thietbihckd_iso t
-        INNER JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = 2026
+        INNER JOIN kehoach_kiemdinh_2026_iso k ON t.stt = k.stt AND k.nam_kehoach = $nam
         LEFT JOIN hosohckd_iso h ON (h.thietbi_stt = t.stt
             OR (h.thietbi_stt IS NULL AND h.tenmay = t.mavattu))
-            AND YEAR(h.ngayhc) = 2026
+            AND YEAR(h.ngayhc) = $nam
         WHERE $whereClause
         GROUP BY t.stt
         $havingClause
@@ -98,7 +100,7 @@ $allData = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Set headers for Word document download
 header('Content-Type: application/vnd.ms-word');
-header('Content-Disposition: attachment; filename="Ke_Hoach_Kiem_Dinh_2026_' . date('YmdHis') . '.doc"');
+header('Content-Disposition: attachment; filename="Ke_Hoach_Kiem_Dinh_' . $nam . '_' . date('YmdHis') . '.doc"');
 header('Cache-Control: max-age=0');
 
 // Output HTML formatted for Word
@@ -153,7 +155,7 @@ header('Cache-Control: max-age=0');
         DANH MỤC THIẾT BỊ, MẪU CHUẨN/VẬT CHUẨN<br>
         YÊU CẦU HIỆU CHUẨN/KIỂM ĐỊNH, KIỂM TRA<br>
         <br><br><br>
-        Năm 2026<br>
+        Năm <?= $nam ?><br>
         <br>
         Xí Nghiệp Địa Vật Lý Giếng Khoan
     </div>

@@ -318,13 +318,14 @@ if (file_exists($dbSelectionFile)) {
                 <?php endif; ?>
 
                 <!-- 4. Hiệu Chuẩn/Kiểm Định -->
-                <?php if (isLoggedIn() && hasPermission('hieuchuan.view')): ?>
+                <?php if (isLoggedIn() && (hasPermission('hieuchuan.view') || hasPermission('kehoach_kiemdinh_doi.view'))): ?>
                 <li>
                     <div id="bangcanhbaoMenuBtn" class="flex items-center px-3 py-2 rounded hover:bg-blue-600 cursor-pointer select-none">
                         <i class="fas fa-certificate mr-2"></i> Hiệu Chuẩn/Kiểm Định
                         <i id="bangcanhbaoCaret" class="fas fa-caret-down ml-auto transition-transform"></i>
                     </div>
                     <ul id="bangcanhbaoMenu" class="ml-6 mt-1 space-y-1 text-sm hidden">
+                        <?php if (hasPermission('hieuchuan.view')): ?>
                         <li>
                             <a href="<?php echo appUrl('bangcanhbao.php'); ?>" class="flex items-center px-3 py-2 rounded hover:bg-blue-500 bg-blue-800/80">
                                 <i class="fas fa-calendar-check mr-2"></i> Bảng Cảnh Báo
@@ -354,10 +355,18 @@ if (file_exists($dbSelectionFile)) {
                                 <i class="fas fa-chart-line mr-2"></i> Thống Kê HC/KĐ
                             </a>
                         </li>
-                        <?php if (hasPermission('kehoach_kiemdinh.view')): ?>
+                        <?php endif; ?>
+                        <?php if (hasPermission('hieuchuan.view') && hasPermission('kehoach_kiemdinh.view')): ?>
                         <li>
                             <a href="<?php echo appUrl('kehoach_thietbi_2026.php'); ?>" class="flex items-center px-3 py-2 rounded hover:bg-blue-500 bg-blue-800/80">
-                                <i class="fas fa-calendar-alt mr-2"></i> Kế hoạch KĐ 2026
+                                <i class="fas fa-calendar-alt mr-2"></i> Kế hoạch KĐ thiết bị
+                            </a>
+                        </li>
+                        <?php endif; ?>
+                        <?php if (hasPermission('kehoach_kiemdinh_doi.view')): ?>
+                        <li>
+                            <a href="<?php echo appUrl('kehoach_thietbi_doi.php'); ?>" class="flex items-center px-3 py-2 rounded hover:bg-blue-500 bg-blue-800/80">
+                                <i class="fas fa-users mr-2"></i> Kế hoạch KĐ của Đội
                             </a>
                         </li>
                         <?php endif; ?>

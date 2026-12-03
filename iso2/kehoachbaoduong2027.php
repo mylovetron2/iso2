@@ -43,12 +43,28 @@ switch ($action) {
         $controller->exportKeHoachPdf();
         break;
 
+    case 'exportPdfMauMoi':
+        if (!hasPermission('kehoachbaoduong.view')) {
+            http_response_code(403);
+            exit('Bạn không có quyền xem kế hoạch bảo dưỡng.');
+        }
+        $controller->exportKeHoachPdfMauMoi();
+        break;
+
     case 'exportWord':
         if (!hasPermission('kehoachbaoduong.view')) {
             http_response_code(403);
             exit('Bạn không có quyền xem kế hoạch bảo dưỡng.');
         }
         $controller->exportKeHoachWord();
+        break;
+
+    case 'exportWordMauMoi':
+        if (!hasPermission('kehoachbaoduong.view')) {
+            http_response_code(403);
+            exit('Bạn không có quyền xem kế hoạch bảo dưỡng.');
+        }
+        $controller->exportKeHoachWordMauMoi();
         break;
 
     case 'addRow':

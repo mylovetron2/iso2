@@ -120,6 +120,7 @@ $allPermissions = [
     'kehoach_kiemdinh.view' => 'Xem kế hoạch kiểm định',
     'kehoach_kiemdinh.edit' => 'Sửa kế hoạch kiểm định',
     'kehoach_kiemdinh.export' => 'Xuất kế hoạch kiểm định',
+    'kehoach_kiemdinh_doi.view' => 'Xem và lập kế hoạch kiểm định của Đội (thiết bị thuộc bộ phận của mình)',
     
     'giohang.view' => 'Xem giỏ hàng',
     'giohang.add' => 'Thêm vào giỏ hàng',
@@ -191,7 +192,7 @@ $permissionGroups = [
     'Quản lý Mỏ' => ['mo.view', 'mo.create', 'mo.edit', 'mo.delete'],
     'Quản lý Vị trí' => ['vitri.view', 'vitri.create', 'vitri.edit', 'vitri.delete'],
     'Hiệu Chuẩn/Kiểm Định' => ['hieuchuan.view', 'hieuchuan.create', 'hieuchuan.edit', 'hieuchuan.delete'],
-    'Kế hoạch Kiểm Định' => ['kehoach_kiemdinh.view', 'kehoach_kiemdinh.edit', 'kehoach_kiemdinh.export'],
+    'Kế hoạch Kiểm Định' => ['kehoach_kiemdinh.view', 'kehoach_kiemdinh.edit', 'kehoach_kiemdinh.export', 'kehoach_kiemdinh_doi.view'],
     'Bảo dưỡng định kỳ' => ['kehoachbaoduong.view', 'kehoachbaoduong.create', 'kehoachbaoduong.edit', 'kehoachbaoduong.delete'],
     'KPI bảo dưỡng thiết bị' => ['kpi_baoduong.view', 'kpi_baoduong.import', 'kpi_baoduong.edit'],
     'Giao nhận thiết bị' => ['giaonhanthietbi.view', 'giaonhanthietbi.create', 'giaonhanthietbi.edit', 'giaonhanthietbi.delete'],

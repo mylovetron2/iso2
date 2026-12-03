@@ -18,11 +18,11 @@ final class KeHoachNamTiepHoMayTest extends TestCase
         $this->db = new PDO('sqlite::memory:');
         $this->db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $this->db->exec("CREATE TABLE users (stt INTEGER, madv TEXT);
-            CREATE TABLE thietbi_iso (stt INTEGER, ngayktsd TEXT, mamay TEXT, mavt TEXT);
+            CREATE TABLE thietbi_iso (stt INTEGER, ngayktsd TEXT, mamay TEXT, mavt TEXT, madv TEXT);
             CREATE TABLE ke_hoach_bao_duong_dinh_ky_iso
                 (id INTEGER, thietbi_id INTEGER, nam INTEGER, ten_thietbi TEXT, so_serial TEXT);
             INSERT INTO users VALUES (1, 'TV');
-            INSERT INTO thietbi_iso VALUES (10, '2020-01-01', 'MA-10', 'VT-10');
+            INSERT INTO thietbi_iso VALUES (10, '2020-01-01', 'MA-10', 'VT-10', 'TV');
             INSERT INTO ke_hoach_bao_duong_dinh_ky_iso VALUES
                 (1, 10, 2027, 'Thiết bị A', ''), (2, NULL, 2027, 'Thiết bị B', '')");
         $this->controller = (new ReflectionClass(KeHoachBaoDuongNamTiepController::class))->newInstanceWithoutConstructor();

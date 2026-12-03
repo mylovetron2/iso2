@@ -75,12 +75,12 @@ require_once __DIR__ . '/../layouts/header.php';
                 <label class="block text-sm font-medium mb-1">Loại thiết bị</label>
                 <select name="loaitb" class="w-full border rounded px-3 py-2">
                     <option value=""></option>
-                    <option value="1" <?php echo (isset($_POST['loaitb']) && $_POST['loaitb'] == '1') ? 'selected' : ''; ?>>Thiết bị theo dõi và đo lường</option>
-                    <option value="2" <?php echo (isset($_POST['loaitb']) && $_POST['loaitb'] == '2') ? 'selected' : ''; ?>>Máy bắn mìn</option>
-                    <option value="3" <?php echo (isset($_POST['loaitb']) && $_POST['loaitb'] == '3') ? 'selected' : ''; ?>>Máy kiểm tra kíp mìn</option>
-                    <option value="4" <?php echo (isset($_POST['loaitb']) && $_POST['loaitb'] == '4') ? 'selected' : ''; ?>>Máy đo độ lệch</option>
-                    <option value="5" <?php echo (isset($_POST['loaitb']) && $_POST['loaitb'] == '5') ? 'selected' : ''; ?>>Mẫu chuẩn,vật chuẩn</option>
-                    <option value="6" <?php echo (isset($_POST['loaitb']) && $_POST['loaitb'] == '6') ? 'selected' : ''; ?>>Thiết bị đo lường chuyên dụng</option>
+                    <?php
+                    require_once __DIR__ . '/../../includes/loai_thietbi.php';
+                    $loaiTBOptions = getLoaiThietBiOptions(getDBConnection());
+                    foreach ($loaiTBOptions as $loaiId => $loaiTen): ?>
+                    <option value="<?php echo $loaiId; ?>" <?php echo (isset($_POST['loaitb']) && $_POST['loaitb'] == $loaiId) ? 'selected' : ''; ?>><?php echo htmlspecialchars($loaiTen); ?></option>
+                    <?php endforeach; ?>
                 </select>
             </div>
 

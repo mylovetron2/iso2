@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kế hoạch kiểm định 2026 — Sơ đồ quan hệ &amp; Chức năng</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+<script>mermaid.initialize({ startOnLoad: true, theme: 'default' });</script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { width: 100%; max-width: 100%; overflow-x: hidden; }
+  body { font-family: system-ui, "Segoe UI", sans-serif; }
+  h1,h2,h3 { color:#1e3a8a; }
+  code { background:#f1f5f9; padding:2px 6px; border-radius:4px; font-size:0.9em; }
+  table { border-collapse: collapse; width:100%; max-width:100%; margin: 8px 0 20px; font-size: 14px; table-layout: fixed; }
+  th, td { border:1px solid #e5e7eb; padding:6px 10px; vertical-align: top; overflow-wrap:anywhere; word-break:break-word; }
+  th { background:#f8fafc; text-align:left; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .b-gray{background:#e5e7eb;color:#374151}
+  .b-blue{background:#dbeafe;color:#1e40af}
+  .b-green{background:#dcfce7;color:#166534}
+  .b-org{background:#ffedd5;color:#9a3412}
+  .b-red{background:#fee2e2;color:#b91c1c}
+  section { width:100%; max-width:100%; background:#fff; padding: 20px 24px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 20px; overflow-x:auto; }
+  .mermaid { width:100%; max-width:100%; overflow-x:auto; overflow-y:hidden; }
+  pre { max-width:100%; overflow-x:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+</style>
+</head>
+<body class="bg-slate-100 p-4 md:p-6 w-full max-w-none">
+
+<h1 class="text-3xl font-bold mb-1">Kế hoạch kiểm định/hiệu chuẩn 2026 — Tài liệu chức năng</h1>
+<p class="text-gray-600 mb-6">Mô tả sơ đồ quan hệ và chức năng của <code>kehoach_thietbi_2026.php</code> → bảng <code>kehoach_kiemdinh_2026_iso</code>, <code>thietbihckd_iso</code>, <code>hosohckd_iso</code>.</p>
+
+<section>
+  <h2 class="text-2xl font-semibold mb-2">1. Tổng quan</h2>
+  <ul class="list-disc pl-6 mt-2 space-y-1">
+    <li><b>Danh mục thiết bị</b> lấy từ <code>thietbihckd_iso</code> (khoá <code>stt</code>); trang chạy theo <b>nhiều năm</b> qua tham số <code>nam</code> (mặc định là năm gần nhất đã có kế hoạch), hiển thị tất cả thiết bị kèm kế hoạch của năm đang chọn (<code>nam_kehoach</code>). Bảng vẫn tên <code>kehoach_kiemdinh_2026_iso</code> nhưng chứa mọi năm.</li>
+    <li><b>Trang cho Đội</b> (<code>kehoach_thietbi_doi.php</code>, quyền riêng <code>kehoach_kiemdinh_doi.view</code> cấp trong permissions_manager; dùng lại <code>kehoach_thietbi_2026.php</code> ở chế độ Đội): cùng bảng <code>kehoach_kiemdinh_2026_iso</code>, nhưng chỉ hiện và chỉ cho sửa thiết bị có <code>thietbihckd_iso.bophansh</code> thuộc đơn vị của người dùng (<code>users.madv</code>; TH/CNC/DVLTH gộp một nhóm; admin xem tất cả). Chỉ làm việc trên các năm admin đã tạo, không có nút tạo năm mới, không khoá/mở khoá; khi năm bị khoá thì chỉ xem. Máy chủ kiểm tra phạm vi bộ phận cho mọi thao tác lưu/xoá/tệp.</li>
+    <li><b>Tạo dữ liệu năm mới</b> (<code>ajax_create_year</code>, quyền <code>kehoach_kiemdinh.edit</code>): chọn năm nguồn và năm đích; sao chép tháng kế hoạch + nơi thực hiện; thiết bị không có kế hoạch năm nguồn nhưng có hồ sơ kiểm định (<code>hosohckd_iso</code>, năm của <code>ngayhc</code>) thì lấy tối đa 2 tháng đã kiểm định đầu tiên làm kế hoạch. Thiết bị đã có kế hoạch ở năm đích được giữ nguyên. Logic nằm trong <code>includes/kehoach_nam.php</code>.</li>
+    <li><b>Kế hoạch</b>: mỗi thiết bị có tối đa 1 dòng/năm trong <code>kehoach_kiemdinh_2026_iso</code> với tháng thực hiện đợt 1 (<code>thang_thuchien</code>), đợt 2 (<code>thang_dot2</code>) và <code>donvi_thuchien</code>. Mỗi lần lưu là <b>xoá kế hoạch cũ rồi chèn lại</b> trong transaction.</li>
+    <li><b>Thực tế đã kiểm định</b>: <code>hosohckd_iso</code> nối theo <code>thietbi_stt = thietbihckd_iso.stt</code>, hoặc (khi <code>thietbi_stt IS NULL</code>) theo <code>tenmay = mavattu</code>, chỉ tính hồ sơ có <code>YEAR(ngayhc)</code> bằng năm đang chọn. Từ đó tính số hồ sơ (<code>inspection_count</code>) và tháng đã kiểm định.</li>
+    <li>Lưu kế hoạch cũng có thể cập nhật <code>chusohuu</code> ngược vào <code>thietbihckd_iso</code>. Ghi chú kế hoạch được sinh từ <code>mavattu</code> + <code>chusohuu</code>.</li>
+    <li><b>File đính kèm</b> (ảnh/PDF ≤ 20MB) không nằm trong CSDL mà lưu tại <code>uploads/KDHC&lt;năm&gt;/&lt;stt&gt;_&lt;timestamp&gt;_&lt;tên&gt;</code>; liên kết với thiết bị qua tiền tố <code>stt</code> trong tên file.</li>
+    <li><b>Khoá kế hoạch</b>: mỗi năm một file cờ <code>kehoach_&lt;năm&gt;_lock.flag</code>; khi khoá thì không cho tải lên/xoá file (và UI chặn chỉnh sửa). Mở khoá cần mật khẩu.</li>
+    <li>Mọi thay đổi được ghi vào <code>activity_logs</code> qua <code>ActivityLogger</code>.</li>
+    <li>Phân quyền: <code>kehoach_kiemdinh.view</code> (kiểm tra qua <code>hasPermission</code>); chưa đăng nhập bị <code>requireAuth()</code> chặn.</li>
+  </ul>
+</section>
+
+<section>
+  <h2 class="text-2xl font-semibold mb-2">2. Sơ đồ quan hệ bảng (ERD)</h2>
+  <div class="mermaid">
+  erDiagram
+    thietbihckd_iso ||--o| kehoach_kiemdinh_2026_iso : "stt (1 thiết bị → 0..1 kế hoạch/năm)"
+    thietbihckd_iso ||--o{ hosohckd_iso : "thietbi_stt = stt"
+    thietbihckd_iso ||--o{ hosohckd_iso : "tenmay = mavattu (khi thietbi_stt NULL)"
+    thietbihckd_iso ||--o{ UPLOAD_FILE : "tiền tố stt trong tên file"
+    users ||--o{ activity_logs : "ghi log thao tác"
+
+    thietbihckd_iso {
+      INT stt PK
+      VARCHAR mavattu
+      VARCHAR tenthietbi
+      VARCHAR tenviettat
+      VARCHAR hangsx
+      VARCHAR somay
+      VARCHAR loaitb
+      VARCHAR bophansh
+      VARCHAR chusohuu
+    }
+    kehoach_kiemdinh_2026_iso {
+      INT stt FK
+      INT nam_kehoach
+      VARCHAR ten_thietbi
+      VARCHAR ky_hieu
+      VARCHAR hang_sanxuat
+      VARCHAR so_may
+      INT thang_thuchien
+      INT thang_dot2
+      VARCHAR donvi_thuchien
+      TEXT ghichu
+    }
+    hosohckd_iso {
+      INT stt PK
+      INT thietbi_stt FK
+      VARCHAR tenmay
+      DATE ngayhc
+    }
+    UPLOAD_FILE {
+      VARCHAR ten_file "uploads/KDHC2026/stt_timestamp_ten.ext"
+      INT stt "suy ra từ tên file"
+    }
+    activity_logs {
+      VARCHAR table_name
+      VARCHAR action
+      TEXT new_values
+    }
+    users { INT id PK VARCHAR username }
+  </div>
+  <p class="text-sm text-gray-600">Lưu ý: các liên kết là quan hệ logic do ứng dụng xử lý (truy vấn <code>LEFT JOIN</code>), không khẳng định khoá ngoại ở CSDL. <code>ten_thietbi</code>, <code>ky_hieu</code>, <code>hang_sanxuat</code>, <code>so_may</code> được sao chép từ <code>tenthietbi</code>, <code>tenviettat</code>, <code>hangsx</code>, <code>somay</code> khi lưu kế hoạch. Khoá của kế hoạch được ứng dụng đảm bảo bằng cách xoá theo (<code>stt</code>, <code>nam_kehoach</code>) trước khi chèn.</p>
+</section>
+
+<section>
+  <h2 class="text-2xl font-semibold mb-2">3. Truy vấn chính (danh sách &amp; thống kê)</h2>
+  <div class="mermaid">
+  flowchart LR
+    T[thietbihckd_iso t] -->|LEFT JOIN t.stt = k.stt AND k.nam_kehoach = 2026| K[kehoach_kiemdinh_2026_iso k]
+    T -->|LEFT JOIN h.thietbi_stt = t.stt OR h.tenmay = t.mavattu AND YEAR ngayhc = 2026| H[hosohckd_iso h]
+    K --> G[GROUP BY t.stt]
+    H --> G
+    G --> L[Danh sách: planned_months, planned_months_dot2, donvi_thuchien, inspected_months, inspection_count]
+    G --> S[Thống kê: total / planned / not_planned / inspected / planned_inspected]
+    L --> P[Phân trang 50 dòng, hoặc hiển thị tất cả khi search / sort doith]
+  </div>
+  <table>
+    <thead><tr><th style="width:22%">Bộ lọc (GET)</th><th>Tác dụng</th></tr></thead>
+    <tbody>
+      <tr><td><code>search</code></td><td>Tìm theo <code>mavattu</code>, <code>tenthietbi</code>, <code>somay</code>, <code>chusohuu</code>; hiển thị tất cả, không phân trang.</td></tr>
+      <tr><td><code>loaitb</code></td><td>Lọc loại thiết bị; giá trị <code>1-5</code> = loại khác '6'.</td></tr>
+      <tr><td><code>bophansh</code></td><td>Lọc bộ phận sử dụng; <code>__dvl_tonghop__</code> = CNC, TH, DVLTH.</td></tr>
+      <tr><td><code>hoso=co</code></td><td>Chỉ thiết bị đã có file đính kèm (<code>stt</code> lấy từ thư mục <code>KDHC2026</code>).</td></tr>
+      <tr><td><code>kehoach</code></td><td><code>co</code> (đã lập kế hoạch), <code>chua</code> (chưa lập), <code>co_chua_th</code> (có kế hoạch, chưa có hồ sơ kiểm định) — dùng <code>HAVING</code>.</td></tr>
+      <tr><td><code>sort=doith</code></td><td>Sắp xếp theo thứ tự <code>somay</code> cố định của Đội TH (trong PHP).</td></tr>
+      <tr><td><code>page</code></td><td>Trang (50 dòng/trang).</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2 class="text-2xl font-semibold mb-2">4. Các hành động (POST)</h2>
+  <table>
+    <thead><tr><th style="width:20%">Tham số</th><th style="width:40%">Chức năng</th><th>Bảng / tài nguyên tác động</th></tr></thead>
+    <tbody>
+      <tr><td><code>ajax_save</code></td><td>Lưu kế hoạch 1 thiết bị: cập nhật <code>chusohuu</code> (nếu nhập), xoá kế hoạch cũ, chèn kế hoạch mới nếu có chọn tháng.</td><td>UPDATE <code>thietbihckd_iso</code>; DELETE + INSERT <code>kehoach_kiemdinh_2026_iso</code>; <code>activity_logs</code></td></tr>
+      <tr><td><code>save_plan</code></td><td>Lưu hàng loạt từ form: tháng nhỏ → <code>thang_thuchien</code>, tháng lớn → <code>thang_dot2</code>.</td><td>Như trên, trong 1 transaction</td></tr>
+      <tr><td><code>ajax_delete</code></td><td>Xoá kế hoạch 2026 của 1 thiết bị.</td><td>DELETE <code>kehoach_kiemdinh_2026_iso</code>; <code>activity_logs</code></td></tr>
+      <tr><td><code>ajax_bulk_delete</code></td><td>Xoá kế hoạch của nhiều thiết bị (<code>stt_list</code>).</td><td>DELETE <code>kehoach_kiemdinh_2026_iso</code>; <code>activity_logs</code></td></tr>
+      <tr><td><code>ajax_file_action=list</code></td><td>Liệt kê file đính kèm của thiết bị.</td><td>Đọc <code>uploads/KDHC2026/</code></td></tr>
+      <tr><td><code>ajax_file_action=upload</code></td><td>Tải ảnh/PDF (kiểm tra đuôi, MIME, ≤ 20MB; ảnh được thu nhỏ bằng <code>includes/kehoach_image.php</code>). Bị chặn khi đang khoá.</td><td>Ghi file; <code>activity_logs</code></td></tr>
+      <tr><td><code>ajax_file_action=delete</code></td><td>Xoá 1 file (tên phải khớp <code>&lt;stt&gt;_&lt;số&gt;_...</code>). Bị chặn khi đang khoá.</td><td>Xoá file; <code>activity_logs</code></td></tr>
+      <tr><td><code>ajax_add_device</code></td><td>Thêm thiết bị mới vào danh mục (trang chung cần quyền <code>thietbi.create</code>; trang Đội chỉ thêm được thiết bị thuộc bộ phận của mình). Ký hiệu và mã vật tư mặc định bằng số máy; không cho trùng (mã vật tư, số máy); bị chặn khi năm đang khoá.</td><td>INSERT <code>thietbihckd_iso</code>; <code>activity_logs</code></td></tr>
+      <tr><td><code>ajax_create_year</code></td><td>Tạo kế hoạch năm mới từ năm nguồn (xem mục 1); bị chặn khi năm đích đang khoá hoặc thiếu quyền <code>kehoach_kiemdinh.edit</code>.</td><td>INSERT <code>kehoach_kiemdinh_2026_iso</code>; <code>activity_logs</code></td></tr>
+      <tr><td><code>ajax_toggle_lock</code></td><td><code>lock_action=lock</code> tạo cờ khoá; <code>unlock</code> cần mật khẩu rồi xoá cờ.</td><td><code>kehoach_2026_lock.flag</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2 class="text-2xl font-semibold mb-2">5. Luồng xử lý</h2>
+  <div class="mermaid">
+  sequenceDiagram
+    actor U as Người dùng
+    participant P as kehoach_thietbi_2026.php
+    participant DB as MySQL
+    participant FS as Hệ thống file
+    U->>P: GET danh sách (filter, page)
+    P->>DB: thietbihckd_iso LEFT JOIN kehoach + hosohckd
+    DB-->>P: thiết bị + tháng kế hoạch + số hồ sơ
+    P-->>U: Bảng + thống kê + trạng thái khoá
+    U->>P: POST ajax_save (stt, tháng, đơn vị, chủ sở hữu)
+    P->>P: Kiểm tra quyền
+    P->>DB: BEGIN, UPDATE chusohuu, DELETE kế hoạch cũ, INSERT mới
+    P->>DB: INSERT activity_logs
+    P-->>U: JSON thành công
+    U->>P: POST ajax_file_action=upload
+    P->>FS: Kiểm tra MIME, thu nhỏ ảnh, ghi uploads/KDHC2026
+    P-->>U: JSON danh sách file
+  </div>
+</section>
+
+<section>
+  <h2 class="text-2xl font-semibold mb-2">6. Trang liên quan</h2>
+  <table>
+    <thead><tr><th style="width:35%">Trang</th><th>Vai trò</th></tr></thead>
+    <tbody>
+      <tr><td><code>thietbihckd.php</code></td><td>Danh sách thiết bị gốc (liên kết quay lại/Hủy).</td></tr>
+      <tr><td><code>kehoach_thietbi_2026_thongke.php</code> (+ <code>_pdf</code>)</td><td>Thống kê kế hoạch/kết quả kiểm định.</td></tr>
+      <tr><td><code>export_kehoach_2026_excel.php</code>, <code>export_kehoach_2026_word.php</code></td><td>Xuất Excel/Word theo bộ lọc hiện tại.</td></tr>
+      <tr><td><code>bangcanhbao.php?action=formhoso</code></td><td>Mở form hồ sơ từ tên thiết bị (<code>mavattu</code>, <code>stt</code>).</td></tr>
+    </tbody>
+  </table>
+</section>
+
+</body>
+</html>

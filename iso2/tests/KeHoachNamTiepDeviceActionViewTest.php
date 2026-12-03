@@ -77,6 +77,9 @@ PHP;
             self::assertSame($case['admin_role'] || $case['editor'] || $case['delete'] || ($case['actions'] ?? 0) ? 13 : 12, $xpath->query('//table[@id="plan-table"]/thead/tr/th')->length);
             self::assertSame(0, $xpath->query('//table[@id="plan-table"]/thead/tr/th[contains(., "Họ máy")]')->length);
             self::assertSame('1', trim($xpath->query('//*[@id="total-planned-devices"]')->item(0)->textContent));
+            self::assertSame(1, $xpath->query('//a[contains(@href, "action=exportPdfMauMoi")]')->length);
+            self::assertSame(1, $xpath->query('//a[contains(@href, "action=exportWordMauMoi")]')->length);
+            self::assertStringContainsString('search=', $xpath->query('//a[contains(@href, "action=exportWordMauMoi")]')->item(0)->getAttribute('href'));
             self::assertSame(1, $xpath->query('//*[@id="plan-actions"]/following-sibling::div[@id="quarter-help"]')->length);
             $helpLines = $xpath->query('//*[@id="quarter-help"]/p');
             self::assertSame(3, $helpLines->length);
@@ -92,5 +95,9 @@ PHP;
     {
         $entry = file_get_contents(__DIR__ . '/../kehoachbaoduong2027.php');
         self::assertStringContainsString("!hasPermission('kehoachbaoduong.edit') && !hasPermission('thietbi.edit') && !hasAdminAccount()", $entry);
+        self::assertStringContainsString("case 'exportPdfMauMoi':", $entry);
+        self::assertStringContainsString('$controller->exportKeHoachPdfMauMoi();', $entry);
+        self::assertStringContainsString("case 'exportWordMauMoi':", $entry);
+        self::assertStringContainsString('$controller->exportKeHoachWordMauMoi();', $entry);
     }
 }
