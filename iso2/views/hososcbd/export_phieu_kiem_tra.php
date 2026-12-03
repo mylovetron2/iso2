@@ -118,8 +118,19 @@ table#hrdftrtbl { margin: 0in 0in 0in 9in; }
 <p>7. Kết luận:</p>
 <p style="min-height:55pt; white-space:pre-wrap;"><span style="mso-tab-count:1"></span><?php echo kiemTraText($item['ketluan'] ?? ''); ?></p>
 
+<?php
+// Phiếu chỉ in một người thực hiện: người đầu tiên của hồ sơ (theo stt)
+$nguoiThucHien = '';
+foreach ($nguoiThucHienList as $row) {
+    $name = trim((string)($row['hoten'] ?? ''));
+    if ($name !== '') {
+        $nguoiThucHien = $name;
+        break;
+    }
+}
+?>
 <table class="grid" width="100%" style="margin-top:12pt;">
-<tr><td width="17%">Người thực hiện</td><td width="38%">Họ và tên: <?php echo kiemTraText(implode(', ', array_column($nguoiThucHienList, 'hoten'))); ?></td><td width="23%">Chữ ký:</td><td width="22%">Ngày: <?php echo kiemTraDate($item['ngaykt'] ?? $item['ngayth'] ?? ''); ?></td></tr>
+<tr><td width="17%">Người thực hiện</td><td width="38%">Họ và tên: <?php echo kiemTraText($nguoiThucHien); ?></td><td width="23%">Chữ ký:</td><td width="22%">Ngày: <?php echo kiemTraDate($item['ngaykt'] ?? $item['ngayth'] ?? ''); ?></td></tr>
 <tr><td>Người kiểm tra</td><td>Họ và tên:</td><td>Chữ ký:</td><td>Ngày:</td></tr>
 </table>
 

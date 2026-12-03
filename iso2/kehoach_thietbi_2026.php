@@ -780,9 +780,15 @@ if ($teamScope !== null) {
     $where[] = 'UPPER(TRIM(bophansh)) IN (' . implode(',', $scopePlaceholders) . ')';
 } elseif ($bophansh === '__dvl_tonghop__') {
     $where[] = "bophansh IN ('CNC', 'TH', 'DVLTH', 'ĐVLTH')";
+} elseif ($bophansh === '__xdt_xck__') {
+    $where[] = "bophansh IN ('XDT', 'XCK')";
 } elseif ($bophansh) {
-    $where[] = "bophansh = :bophansh";
-    $params[':bophansh'] = $bophansh;
+    $bophanPlaceholders = [];
+    foreach (kehoachBoPhanMatchValues($bophansh) as $i => $value) {
+        $bophanPlaceholders[] = ':bophansh' . $i;
+        $params[':bophansh' . $i] = $value;
+    }
+    $where[] = 'bophansh IN (' . implode(',', $bophanPlaceholders) . ')';
 }
 
 if ($hosoFilter === 'co') {
@@ -921,7 +927,7 @@ $pctOfPlanned = $stats['planned'] > 0 ? round($stats['planned_inspected'] * 100 
 // Lấy danh sách loại TB và bộ phận
 $loaiTBOptions = getLoaiThietBiOptions($db);
 $loaiTBList = $db->query("SELECT DISTINCT loaitb FROM thietbihckd_iso WHERE loaitb != '' ORDER BY loaitb")->fetchAll(PDO::FETCH_COLUMN);
-$boPhanList = $db->query("SELECT DISTINCT bophansh FROM thietbihckd_iso WHERE bophansh != '' ORDER BY bophansh")->fetchAll(PDO::FETCH_COLUMN);
+$boPhanList = kehoachNormalizeBoPhanList($db->query("SELECT DISTINCT bophansh FROM thietbihckd_iso WHERE bophansh != '' ORDER BY bophansh")->fetchAll(PDO::FETCH_COLUMN));
 
 // Set title for header
 $title = ($teamMode ? 'Kế hoạch kiểm định của Đội - Năm ' : 'Danh mục thiết bị, mẫu chuẩn/vật chuẩn yêu cầu hiệu chuẩn/kiểm định, kiểm tra - Năm ') . $nam;
@@ -939,7 +945,7 @@ require_once __DIR__ . '/views/layouts/header.php';
         .filters input, .filters select { padding: 8px; border: 1px solid #ddd; border-radius: 4px; }
         .filters button { padding: 8px 16px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; }
         .filters button:hover { background: #0056b3; }
-        .table-wrapper { overflow-x: auto; margin-bottom: 20px; }
+        .table-wrapper { margin-bottom: 20px; }
         table { width: 100%; border-collapse: collapse; table-layout: fixed; }
         th, td { border: 1px solid #ddd; padding: 8px; text-align: left; font-size: 13px; word-wrap: break-word; white-space: normal; }
         th { background: #4CAF50; color: white; position: sticky; top: 0; z-index: 10; }
@@ -1137,7 +1143,7 @@ require_once __DIR__ . '/views/layouts/header.php';
             <?php if ($teamScope === null): ?>
             <select name="bophansh" onchange="this.form.submit()">
                 <option value="">-- Tất cả bộ phận --</option>
-                <option value="__dvl_tonghop__" <?= $bophansh === '__dvl_tonghop__' ? 'selected' : '' ?>>Đội DVL Tổng hợp (CNC+TH+DVLTH)</option>
+                <option value="__xdt_xck__" <?= $bophansh === '__xdt_xck__' ? 'selected' : '' ?>>XDT+XCK</option>
                 <?php foreach ($boPhanList as $bp): ?>
                     <option value="<?= htmlspecialchars($bp) ?>" <?= $bophansh === $bp ? 'selected' : '' ?>>
                         <?= htmlspecialchars($bp) ?>

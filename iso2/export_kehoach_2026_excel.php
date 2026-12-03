@@ -69,9 +69,15 @@ if ($loaitb === '1-5') {
 
 if ($bophansh === '__dvl_tonghop__') {
     $where[] = "t.bophansh IN ('CNC', 'TH', 'DVLTH', 'ĐVLTH')";
+} elseif ($bophansh === '__xdt_xck__') {
+    $where[] = "t.bophansh IN ('XDT', 'XCK')";
 } elseif ($bophansh) {
-    $where[] = "t.bophansh = :bophansh";
-    $params[':bophansh'] = $bophansh;
+    $bophanPlaceholders = [];
+    foreach (kehoachBoPhanMatchValues($bophansh) as $i => $value) {
+        $bophanPlaceholders[] = ':bophansh' . $i;
+        $params[':bophansh' . $i] = $value;
+    }
+    $where[] = 't.bophansh IN (' . implode(',', $bophanPlaceholders) . ')';
 }
 
 $whereClause = implode(' AND ', $where);

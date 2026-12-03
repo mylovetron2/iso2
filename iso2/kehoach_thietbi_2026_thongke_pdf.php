@@ -61,16 +61,15 @@ try {
     if (!empty($bophan)) {
         // Nhóm bộ phận dạng "A+B+C" lọc theo nhiều bộ phận
         $bophanList = array_values(array_filter(array_map('trim', explode('+', $bophan)), 'strlen'));
-        if (count($bophanList) > 1) {
-            $placeholders = [];
-            foreach ($bophanList as $i => $bp) {
-                $placeholders[] = ':bophan' . $i;
-                $params[':bophan' . $i] = $bp;
+        $placeholders = [];
+        foreach ($bophanList as $bp) {
+            foreach (kehoachBoPhanMatchValues($bp) as $value) {
+                $placeholders[] = ':bophan' . count($placeholders);
+                $params[end($placeholders)] = $value;
             }
+        }
+        if ($placeholders) {
             $sql .= " AND t.bophansh IN (" . implode(',', $placeholders) . ")";
-        } else {
-            $sql .= " AND t.bophansh = :bophan";
-            $params[':bophan'] = $bophan;
         }
     }
     

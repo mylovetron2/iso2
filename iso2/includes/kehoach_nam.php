@@ -16,6 +16,26 @@ function kehoachTeamScope(string $madv): array
     return in_array($madv, ['TH', 'CNC', 'DVLTH', 'ĐVLTH'], true) ? ['TH', 'CNC', 'DVLTH', 'ĐVLTH'] : [$madv];
 }
 
+// Danh sách bộ phận để hiển thị: DVLTH (không dấu) chỉ còn ĐVLTH
+function kehoachNormalizeBoPhanList(array $list): array
+{
+    $result = [];
+    foreach ($list as $value) {
+        $value = trim((string)$value);
+        if ($value === '') {
+            continue;
+        }
+        $result[strtoupper($value) === 'DVLTH' ? 'ĐVLTH' : $value] = true;
+    }
+    return array_map('strval', array_keys($result));
+}
+
+// Các giá trị thietbihckd_iso.bophansh cần khớp khi lọc theo một bộ phận (ĐVLTH gồm cả DVLTH cũ)
+function kehoachBoPhanMatchValues(string $value): array
+{
+    return strtoupper(trim($value)) === 'ĐVLTH' || strtoupper(trim($value)) === 'DVLTH' ? ['ĐVLTH', 'DVLTH'] : [$value];
+}
+
 function kehoachNormalizeYear($value): ?int
 {
     if (!is_scalar($value) || !preg_match('/^\d{4}$/', trim((string)$value))) {

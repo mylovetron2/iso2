@@ -33,6 +33,13 @@ final class KeHoachNamYearTest extends TestCase
         $this->assertSame([], kehoachTeamScope('  '));
     }
 
+    public function testBoPhanListMergesDvlthSpellingsAndFilterMatchesBoth(): void
+    {
+        $this->assertSame(['CNM', 'ĐVLTH', 'TV'], kehoachNormalizeBoPhanList(['CNM', 'DVLTH', ' ĐVLTH ', '', 'TV']));
+        $this->assertSame(['ĐVLTH', 'DVLTH'], kehoachBoPhanMatchValues('ĐVLTH'));
+        $this->assertSame(['TV'], kehoachBoPhanMatchValues('TV'));
+    }
+
     public function testResolveYearUsesRequestedValidYearThenLatestPlanYearThenCurrentYear(): void
     {
         $this->assertSame(2027, kehoachResolveYear('2027', [2025, 2026]));
