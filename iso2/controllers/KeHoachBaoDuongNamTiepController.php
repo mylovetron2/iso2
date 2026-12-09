@@ -40,6 +40,12 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $rows = $this->withQuarterMarks($rows);
         $pendingCount = count(array_filter($rows, static fn(array $row): bool => $row['pending']));
 
+        $nhomLoaiFilter = $showNhomLoai ? trim((string)($_GET['nhomloai'] ?? '')) : '';
+        $nhomLoaiFilterOptions = $showNhomLoai ? $this->collectNhomLoai($rows) : [];
+        if ($nhomLoaiFilter !== '') {
+            $rows = $this->filterByNhomLoai($rows, $nhomLoaiFilter);
+        }
+
         if ($trangthai === 'chualap' || $trangthai === 'dalap') {
             $rows = array_values(array_filter($rows, static function (array $row) use ($trangthai): bool {
                 $hasPlan = in_array(true, $row['quarters'], true);
@@ -117,10 +123,42 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         return $months;
     }
 
+    private const NHOM_LOAI_NONE = '__none__';
+
+    private function rowNhomLoai(array $row): string
+    {
+        return trim((string)($row['plan']['nhom_loai'] ?? $row['ref']['nhom_loai'] ?? ''));
+    }
+
+    /** Danh sách nhóm loại đang có trong các dòng (để chọn ở bộ lọc), sắp xếp theo tên. */
+    private function collectNhomLoai(array $rows): array
+    {
+        $values = [];
+        foreach ($rows as $row) {
+            $value = $this->rowNhomLoai($row);
+            if ($value !== '') {
+                $values[mb_strtoupper($value, 'UTF-8')] ??= $value;
+            }
+        }
+        ksort($values);
+        return array_values($values);
+    }
+
+    /** Lọc theo nhóm loại; '__none__' = dòng chưa có nhóm loại. */
+    private function filterByNhomLoai(array $rows, string $filter): array
+    {
+        $wanted = $filter === self::NHOM_LOAI_NONE ? '' : mb_strtoupper($filter, 'UTF-8');
+        return array_values(array_filter($rows, fn(array $row): bool => mb_strtoupper($this->rowNhomLoai($row), 'UTF-8') === $wanted));
+    }
+
     protected function buildPrintGroups(string $search, string $format): array
     {
         try {
             $rows = $this->withQuarterMarks($this->buildRows($search));
+            $nhomLoaiFilter = trim((string)($_GET['nhomloai'] ?? ''));
+            if ($nhomLoaiFilter !== '' && $this->hasNhomLoai()) {
+                $rows = $this->filterByNhomLoai($rows, $nhomLoaiFilter);
+            }
         } catch (Exception $e) {
             error_log('Error in KeHoachBaoDuongNamTiepController::export' . $format . ': ' . $e->getMessage());
             http_response_code(500);
@@ -300,8 +338,9 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         };
         foreach ($rows as $index => $row) {
             if ($row['type'] === 'group') {
+                $nameWidth = $width - $widths[0];
                 $pdf->SetFont('dejavuserif', 'B', 12);
-                $groupHeight = max(6.5, $pdf->getStringHeight($width, $row['name'], true, true, null, 1));
+                $groupHeight = max(6.5, $pdf->getStringHeight($nameWidth, $row['name'], true, true, null, 1));
                 $nextHeight = 6.5;
                 foreach ($rowValues($rows[$index + 1]) as $i => $text) {
                     $pdf->SetFont('dejavuserif', '', $i >= 6 ? 11 : 12);
@@ -313,7 +352,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
                 }
                 $pdf->SetFont('dejavuserif', 'B', 12);
                 $y = $pdf->GetY();
-                $pdf->MultiCell($width, $groupHeight, $row['name'], 1, 'L', false, 0, $left, $y, true, 0, false, true, $groupHeight, 'M');
+                $pdf->MultiCell($widths[0], $groupHeight, (string)($row['number'] ?? ''), 1, 'C', false, 0, $left, $y, true, 0, false, true, $groupHeight, 'M');
+                $pdf->MultiCell($nameWidth, $groupHeight, $row['name'], 1, 'L', false, 0, $left + $widths[0], $y, true, 0, false, true, $groupHeight, 'M');
                 $pdf->SetXY($left, $y + $groupHeight);
                 continue;
             }
@@ -387,14 +427,15 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     private function monthlyPrintRows(array $groups): array
     {
         $rows = [];
-        $number = 0;
+        $groupNumber = 0;
         foreach ($groups as $name => $items) {
             if ($items === []) {
                 continue;
             }
-            $rows[] = ['type' => 'group', 'name' => (string)$name];
-            foreach ($items as $item) {
-                $rows[] = ['type' => 'device', 'number' => ++$number, 'item' => $item];
+            $groupNumber++;
+            $rows[] = ['type' => 'group', 'number' => (string)$groupNumber, 'name' => (string)$name];
+            foreach (array_values($items) as $index => $item) {
+                $rows[] = ['type' => 'device', 'number' => $groupNumber . '.' . ($index + 1), 'item' => $item];
             }
         }
         while (count($rows) < 9) {
@@ -901,15 +942,80 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     }
 
     /**
-     * Ghép từng dòng kế hoạch 2026 với dòng kế hoạch 2027 tương ứng (nếu đã có).
+     * Gộp các dòng kế hoạch của cùng một thiết bị (mỗi quí một dòng) thành một dòng có đủ các quí.
+     * Dòng đại diện là dòng có id nhỏ nhất; merged_ids liệt kê mọi dòng đã gộp.
+     */
+    private function mergeByDevice(array $plans, bool $isReference, array $protectedIds = []): array
+    {
+        $groups = [];
+        foreach ($plans as $plan) {
+            $key = isset($protectedIds[(int)$plan['id']]) ? 'plan:' . (int)$plan['id'] : $this->planKeys($plan)[0];
+            $groups[$key][] = $plan;
+        }
+
+        $merged = [];
+        foreach ($groups as $group) {
+            usort($group, static fn(array $a, array $b): int => (int)$a['id'] <=> (int)$b['id']);
+            $first = $group[0];
+            $first['merged_ids'] = array_map(static fn(array $p): int => (int)$p['id'], $group);
+
+            $pickFirst = static function (string $field) use ($group): string {
+                foreach ($group as $p) {
+                    $value = trim((string)($p[$field] ?? ''));
+                    if ($value !== '') {
+                        return (string)$p[$field];
+                    }
+                }
+                return '';
+            };
+            foreach (['donvi_lam_chinh', 'donvi_lam_phu', 'ghi_chu'] as $field) {
+                if (array_key_exists($field, $first)) {
+                    $first[$field] = $pickFirst($field);
+                }
+            }
+            for ($q = 1; $q <= 4; $q++) {
+                $first['qui_' . $q] = $pickFirst('qui_' . $q);
+                $done = array_filter($group, static fn(array $p): bool => !empty($p['qui_' . $q . '_hoantat']));
+                if ($done || array_key_exists('qui_' . $q . '_hoantat', $first)) {
+                    $first['qui_' . $q . '_hoantat'] = $done ? 1 : 0;
+                }
+            }
+            if ($isReference) {
+                $dates = [];
+                $people = [];
+                foreach ($group as $p) {
+                    if (trim((string)($p['ngay_thuc_hien'] ?? '')) !== '') {
+                        $dates[] = $p['ngay_thuc_hien'];
+                    }
+                    foreach ($p['cac_nguoi_thuc_hien'] ?? [] as $name) {
+                        $people[$name] = $name;
+                    }
+                }
+                $first['ngay_thuc_hien_list'] = $dates;
+                if ($people) {
+                    $first['cac_nguoi_thuc_hien'] = array_values($people);
+                }
+            }
+            $merged[] = $first;
+        }
+        return $merged;
+    }
+
+    /**
+     * Ghép từng thiết bị của kế hoạch 2026 với dòng kế hoạch 2027 tương ứng (nếu đã có).
+     * Thiết bị có nhiều dòng (mỗi quí một dòng) được gộp thành một dòng.
      * Dòng 2027 không có dòng 2026 tương ứng được đặt cuối danh sách.
      *
      * @return array<int, array{ref: ?array, plan: ?array}>
      */
     private function buildRows(string $search): array
     {
-        $refPlans = $this->loadHoSoExecutionInfo($this->fetchPlans(self::NAM_THAM_KHAO, $search));
-        $targetPlans = $this->fetchPlans(self::NAM_KE_HOACH, $search);
+        $refPlans = $this->mergeByDevice(
+            $this->loadHoSoExecutionInfo($this->fetchPlans(self::NAM_THAM_KHAO, $search)),
+            true
+        );
+        $targetFetched = $this->fetchPlans(self::NAM_KE_HOACH, $search);
+        $targetPlans = $this->mergeByDevice($targetFetched, false, $this->protectedPlanIds($targetFetched));
 
         $targetById = [];
         $idsByKey = [];
@@ -1286,6 +1392,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
                 $this->db->rollBack();
                 $this->jsonResponse(['success' => false, 'message' => 'Không tìm thấy kế hoạch hoặc bạn không có quyền xóa'], 404);
             }
+            $plan = $this->consolidateSiblings($plan);
 
             $detailStmt = $this->db->prepare(
                 'SELECT COUNT(*) FROM baoduong_dinhky_chitiet_iso WHERE kehoach_id = :id'
@@ -1445,13 +1552,123 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     }
 
     /**
+     * Dòng kế hoạch đã có chi tiết thực hiện hoặc liên kết hồ sơ: không gộp với dòng khác để không mất dữ liệu.
+     *
+     * @return array<int, true>
+     */
+    private function protectedPlanIds(array $plans): array
+    {
+        $protected = [];
+        foreach ($plans as $plan) {
+            if (!empty($plan['hososcbd_id']) || !empty($plan['hososcbd_doi_id'])) {
+                $protected[(int)$plan['id']] = true;
+            }
+        }
+        $ids = array_map(static fn(array $p): int => (int)$p['id'], $plans);
+        if ($ids !== []) {
+            try {
+                $stmt = $this->db->prepare(
+                    'SELECT DISTINCT kehoach_id FROM baoduong_dinhky_chitiet_iso WHERE kehoach_id IN ('
+                    . implode(',', array_fill(0, count($ids), '?')) . ')'
+                );
+                $stmt->execute($ids);
+                foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) {
+                    $protected[(int)$id] = true;
+                }
+            } catch (PDOException $e) {
+                // Bảng chi tiết chưa có: không có dòng nào cần bảo vệ theo chi tiết
+            }
+        }
+        return $protected;
+    }
+
+    /**
+     * Trước khi sửa một dòng kế hoạch 2027: gộp các dòng cùng thiết bị (mỗi quí một dòng) vào dòng này
+     * (quí còn trống được lấy từ dòng gộp) rồi xóa các dòng đã gộp. Dòng có chi tiết/liên kết hồ sơ được giữ nguyên.
+     */
+    private function consolidateSiblings(array $plan): array
+    {
+        $params = [':nam' => self::NAM_KE_HOACH, ':id' => (int)$plan['id']];
+        $sql = 'SELECT * FROM ke_hoach_bao_duong_dinh_ky_iso WHERE nam = :nam AND id <> :id';
+        $this->applyDonViFilter($sql, $params);
+        $stmt = $this->db->prepare($sql . ' ORDER BY id');
+        $stmt->execute($params);
+        $key = $this->planKeys($plan)[0];
+        $siblings = array_values(array_filter(
+            $stmt->fetchAll(PDO::FETCH_ASSOC),
+            fn(array $row): bool => $this->planKeys($row)[0] === $key
+        ));
+        if ($siblings === []) {
+            return $plan;
+        }
+        $protected = $this->protectedPlanIds(array_merge([$plan], $siblings));
+        if (isset($protected[(int)$plan['id']])) {
+            return $plan;
+        }
+        $siblings = array_values(array_filter($siblings, static fn(array $row): bool => !isset($protected[(int)$row['id']])));
+        if ($siblings === []) {
+            return $plan;
+        }
+
+        $own = ['qui_1' => '', 'qui_2' => '', 'qui_3' => '', 'qui_4' => ''];
+        $done = [];
+        foreach ($own as $column => $_) {
+            $own[$column] = trim((string)($plan[$column] ?? ''));
+            $done[$column] = !empty($plan[$column . '_hoantat']);
+        }
+        foreach ($siblings as $sibling) {
+            foreach ($own as $column => $value) {
+                if ($value === '' && trim((string)($sibling[$column] ?? '')) !== '') {
+                    $own[$column] = trim((string)$sibling[$column]);
+                    $done[$column] = !empty($sibling[$column . '_hoantat']);
+                }
+            }
+        }
+
+        $ownTransaction = !$this->db->inTransaction();
+        if ($ownTransaction) {
+            $this->db->beginTransaction();
+        }
+        try {
+            $set = [];
+            $update = [':id' => (int)$plan['id']];
+            foreach ($own as $column => $value) {
+                $set[] = "$column = :$column";
+                $update[":$column"] = $value;
+                if (array_key_exists($column . '_hoantat', $plan)) {
+                    $set[] = "{$column}_hoantat = :{$column}_hoantat";
+                    $update[":{$column}_hoantat"] = $done[$column] ? 1 : 0;
+                }
+            }
+            $this->db->prepare('UPDATE ke_hoach_bao_duong_dinh_ky_iso SET ' . implode(', ', $set) . ' WHERE id = :id')->execute($update);
+            $delete = $this->db->prepare('DELETE FROM ke_hoach_bao_duong_dinh_ky_iso WHERE id = :id AND nam = :nam');
+            foreach ($siblings as $sibling) {
+                $delete->execute([':id' => (int)$sibling['id'], ':nam' => self::NAM_KE_HOACH]);
+                logBaoDuongActivity($this->db, 'DELETE', (int)$sibling['id'], $sibling, [
+                    'operation' => 'plan_next_year_merge', 'merged_into' => (int)$plan['id'],
+                ]);
+            }
+            if ($ownTransaction) {
+                $this->db->commit();
+            }
+        } catch (Throwable $e) {
+            if ($ownTransaction && $this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $e;
+        }
+        return $this->findScopedPlan((int)$plan['id'], self::NAM_KE_HOACH) ?? $plan;
+    }
+
+    /**
      * Lấy dòng kế hoạch năm kế tiếp theo ID; nếu chưa có thì tạo từ dòng 2026 tương ứng.
      * Cả hai đều bị giới hạn theo đơn vị của người dùng.
      */
     private function resolvePlan(int $planId, int $refId, ?array $quarters = null): ?array
     {
         if ($planId > 0) {
-            return $this->findScopedPlan($planId, self::NAM_KE_HOACH);
+            $plan = $this->findScopedPlan($planId, self::NAM_KE_HOACH);
+            return $plan === null ? null : $this->consolidateSiblings($plan);
         }
         if ($refId <= 0) {
             return null;

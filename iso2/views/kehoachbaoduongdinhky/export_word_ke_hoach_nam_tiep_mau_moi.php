@@ -65,7 +65,8 @@ for ($month = 1; $month <= 12; $month++) {
 foreach ($rows as $row) {
     if ($row['type'] === 'group') {
         $table->addRow(270, ['cantSplit' => true]);
-        $table->addCell(array_sum($widths) + 11 * $widths[6], $border + ['gridSpan' => 18])
+        $table->addCell($widths[0], $border)->addText((string)($row['number'] ?? ''), $bold, $center + ['keepNext' => true]);
+        $table->addCell(array_sum($widths) + 11 * $widths[6] - $widths[0], $border + ['gridSpan' => 17])
             ->addText($row['name'], $bold, $left + ['keepNext' => true]);
         continue;
     }

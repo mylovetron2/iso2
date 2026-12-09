@@ -57,6 +57,8 @@
     thietbihckd_iso ||--o{ hosohckd_iso : "tenmay = mavattu (khi thietbi_stt NULL)"
     thietbihckd_iso ||--o{ UPLOAD_FILE : "tiền tố stt trong tên file"
     users ||--o{ activity_logs : "ghi log thao tác"
+    donvi_iso ||--o{ thietbihckd_iso : "madv ~ bophansh (danh sách bộ phận)"
+    donvi_iso ||--o{ users : "madv (phạm vi trang Đội)"
 
     thietbihckd_iso {
       INT stt PK
@@ -96,7 +98,8 @@
       VARCHAR action
       TEXT new_values
     }
-    users { INT id PK VARCHAR username }
+    users { INT stt PK VARCHAR username VARCHAR madv }
+    donvi_iso { VARCHAR madv PK VARCHAR tendv }
   </div>
   <p class="text-sm text-gray-600">Lưu ý: các liên kết là quan hệ logic do ứng dụng xử lý (truy vấn <code>LEFT JOIN</code>), không khẳng định khoá ngoại ở CSDL. <code>ten_thietbi</code>, <code>ky_hieu</code>, <code>hang_sanxuat</code>, <code>so_may</code> được sao chép từ <code>tenthietbi</code>, <code>tenviettat</code>, <code>hangsx</code>, <code>somay</code> khi lưu kế hoạch. Khoá của kế hoạch được ứng dụng đảm bảo bằng cách xoá theo (<code>stt</code>, <code>nam_kehoach</code>) trước khi chèn.</p>
 </section>

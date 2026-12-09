@@ -2,6 +2,15 @@
 $escape = static function ($value): string {
     return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 };
+$formatNote = static function ($value): string {
+    $text = (string)$value;
+    $text = preg_replace('~<\s*br\s*/?\s*>|</\s*(p|div|li|h[1-6]|tr)\s*>~i', "\n", $text);
+    $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $text = str_replace("\xC2\xA0", ' ', $text);
+    $text = preg_replace('/[ \t]+/', ' ', $text);
+    $text = preg_replace('/\s*\R\s*/u', "\n", $text);
+    return trim((string)$text);
+};
 $formatDate = static function ($value): string {
     $value = (string)($value ?? '');
     $datePart = substr($value, 0, 10);
@@ -190,7 +199,7 @@ $total = $summary['total_plans'];
                     <td class="center"><?php echo $statusInfo[$item['report_status']]['label']; ?></td>
                     <td><?php echo nl2br($escape(implode("\n", $item['cac_nguoi_thuc_hien'] ?? []))); ?></td>
                     <td class="center"><?php echo $escape($item['ttktafter'] ?? ''); ?></td>
-                    <td><?php echo nl2br($escape($item['ghichufinal'] ?? '')); ?></td>
+                    <td><?php echo nl2br($escape($formatNote($item['ghichufinal'] ?? ''))); ?></td>
                 </tr>
             <?php endforeach; ?>
         <?php endif; ?>

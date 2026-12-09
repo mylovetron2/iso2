@@ -62,7 +62,7 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
         self::assertSame(['group', 'device', 'device', 'group', 'device'], array_column(array_slice($rows, 0, 5), 'type'));
         self::assertSame('BƠM', $rows[0]['name']);
         self::assertSame('KHÁC', $rows[3]['name']);
-        self::assertSame([1, 2, 3], [$rows[1]['number'], $rows[2]['number'], $rows[4]['number']]);
+        self::assertSame(['1', '1.1', '1.2', '2', '2.1'], [$rows[0]['number'], $rows[1]['number'], $rows[2]['number'], $rows[3]['number'], $rows[4]['number']]);
         self::assertCount(9, $rows);
         self::assertNull($rows[5]['item']);
     }
@@ -108,6 +108,39 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
         self::assertSame('TO', $pdfRows[1]['item']['months'][1]);
         self::assertSame('TP', $pdfRows[2]['item']['months'][7]);
         self::assertNull($pdfRows[5]['item']);
+    }
+
+    public function testPrintGroupsCanBeFilteredByNhomLoai(): void
+    {
+        $db = new PDO('sqlite::memory:');
+        $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $db->exec("CREATE TABLE thietbi_iso (stt INTEGER, ngayktsd TEXT, mamay TEXT, mavt TEXT, madv TEXT, nhom_loai TEXT);
+            CREATE TABLE ke_hoach_bao_duong_dinh_ky_iso (id INTEGER, thietbi_id INTEGER, nam INTEGER, ten_thietbi TEXT, so_serial TEXT, qui_1 TEXT, qui_2 TEXT, qui_3 TEXT, qui_4 TEXT);
+            INSERT INTO thietbi_iso VALUES (1, '', 'A', '', 'KTKT', 'Bơm'), (2, '', 'B', '', 'KTKT', 'Máy hàn'), (3, '', 'C', '', 'KTKT', '');
+            INSERT INTO ke_hoach_bao_duong_dinh_ky_iso VALUES
+                (1, 1, 2027, 'Bơm 1', '', 'TO', '', '', ''),
+                (2, 2, 2027, 'Hàn 1', '', 'TO', '', '', ''),
+                (3, 3, 2027, 'Chưa nhóm', '', 'TO', '', '', '')");
+        $controller = (new ReflectionClass(KeHoachBaoDuongNamTiepController::class))->newInstanceWithoutConstructor();
+        $parent = new ReflectionClass(KeHoachBaoDuongDinhKyController::class);
+        foreach (['db' => $db, 'userMadv' => 'KTKT', 'userIsAdmin' => true] as $property => $value) {
+            $field = $parent->getProperty($property);
+            $field->setAccessible(true);
+            $field->setValue($controller, $value);
+        }
+        $groups = new ReflectionMethod(KeHoachBaoDuongNamTiepController::class, 'buildPrintGroups');
+        $groups->setAccessible(true);
+        $previousGet = $_GET;
+        try {
+            $_GET = [];
+            self::assertSame(['BƠM', 'MÁY HÀN', 'KHÁC'], array_keys($groups->invoke($controller, '', 'PDF')));
+            $_GET = ['nhomloai' => 'bơm'];
+            self::assertSame(['BƠM'], array_keys($groups->invoke($controller, '', 'PDF')));
+            $_GET = ['nhomloai' => '__none__'];
+            self::assertSame(['KHÁC'], array_keys($groups->invoke($controller, '', 'PDF')));
+        } finally {
+            $_GET = $previousGet;
+        }
     }
 
     public function testMonthlyTeamNameUsesUserUnitAndMergedTeam(): void
@@ -208,9 +241,13 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
             }
             $table = '//w:tbl[w:tr[1]/w:tc[1]//w:t="TT"]';
             self::assertSame(11, $xpath->query($table . '/w:tr')->length);
-            self::assertSame(1, $xpath->query($table . '/w:tr[3]/w:tc[w:tcPr/w:gridSpan[@w:val="18"] and .//w:t="BƠM & NÉN"]')->length);
-            self::assertSame(1, $xpath->query($table . '/w:tr[3]/w:tc/w:p/w:pPr/w:keepNext')->length);
-            self::assertSame(1, $xpath->query($table . '/w:tr[5]/w:tc[w:tcPr/w:gridSpan[@w:val="18"] and .//w:t="KHÁC"]')->length);
+            self::assertSame(1, $xpath->query($table . '/w:tr[3]/w:tc[w:tcPr/w:gridSpan[@w:val="17"] and .//w:t="BƠM & NÉN"]')->length);
+            self::assertSame(1, $xpath->query($table . '/w:tr[3]/w:tc[1][not(w:tcPr/w:gridSpan) and .//w:t="1"]')->length);
+            self::assertSame(2, $xpath->query($table . '/w:tr[3]/w:tc/w:p/w:pPr/w:keepNext')->length);
+            self::assertSame(1, $xpath->query($table . '/w:tr[5]/w:tc[w:tcPr/w:gridSpan[@w:val="17"] and .//w:t="KHÁC"]')->length);
+            self::assertSame(1, $xpath->query($table . '/w:tr[5]/w:tc[1][.//w:t="2"]')->length);
+            self::assertSame('1.1', $xpath->query($table . '/w:tr[4]/w:tc[1]//w:t')->item(0)->textContent);
+            self::assertSame('2.1', $xpath->query($table . '/w:tr[6]/w:tc[1]//w:t')->item(0)->textContent);
             self::assertSame(18, $xpath->query($table . '/w:tr[4]/w:tc')->length);
             self::assertSame('2512', $xpath->query($table . '/w:tr[1]/w:tc[2]/w:tcPr/w:tcW')->item(0)->getAttributeNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'w'));
             self::assertSame('1256', $xpath->query($table . '/w:tr[1]/w:tc[5]/w:tcPr/w:tcW')->item(0)->getAttributeNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'w'));
@@ -284,7 +321,9 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
         self::assertIsInt($groupIndex);
         self::assertIsInt($deviceIndex);
         self::assertLessThan($deviceIndex, $groupIndex);
-        self::assertEqualsWithDelta(277, $pdf->tableCells[$groupIndex]['w'], 0.01);
+        self::assertEqualsWithDelta(277 * 0.96, $pdf->tableCells[$groupIndex]['w'], 0.01);
+        self::assertCount(1, array_filter($pdf->tableCells, static fn(array $cell): bool => $cell['txt'] === '1' && abs($cell['w'] - 277 * 0.04) < 0.01));
+        self::assertCount(1, array_filter($pdf->tableCells, static fn(array $cell): bool => $cell['txt'] === '1.1'));
         $nameHeader = array_values(array_filter($pdf->tableCells, static fn(array $cell): bool => $cell['txt'] === 'Tên TBCD'))[0];
         $unitHeader = array_values(array_filter($pdf->tableCells, static fn(array $cell): bool => $cell['txt'] === 'Bộ phận quản lý'))[0];
         self::assertEqualsWithDelta(277 * 0.16, $nameHeader['w'], 0.01);

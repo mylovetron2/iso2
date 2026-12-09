@@ -135,7 +135,7 @@ $copyDeviceList = $copyDeviceList ?? [];
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-                <label class="block text-gray-700 font-semibold mb-2">Thời gian BD (ngày)</label>
+                <label class="block text-gray-700 font-semibold mb-2">Thời gian BD (tháng)</label>
                 <input type="number" name="bdtime" min="0"
                        value="<?php echo isset($prefill['bdtime']) ? htmlspecialchars((string)$prefill['bdtime']) : '0'; ?>"
                        class="w-full px-3 py-2 border rounded focus:outline-none focus:ring focus:border-blue-500">

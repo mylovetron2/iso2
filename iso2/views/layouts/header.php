@@ -370,6 +370,11 @@ if (file_exists($dbSelectionFile)) {
                             </a>
                         </li>
                         <?php endif; ?>
+                        <li>
+                            <a href="https://drive.google.com/file/d/1DceIHsTWn9ruYoPDDHG8AYPnEl1PDyJD/view?usp=drive_link" target="_blank" rel="noopener noreferrer" class="flex items-center px-3 py-2 rounded hover:bg-blue-500 bg-blue-800/80">
+                                <i class="fas fa-question-circle mr-2"></i> Hướng dẫn lập kế hoạch năm mới
+                            </a>
+                        </li>
                     </ul>
                 </li>
                 <?php endif; ?>
@@ -377,9 +382,27 @@ if (file_exists($dbSelectionFile)) {
                 <!-- 4.5. Bảo dưỡng thiết bị -->
                 <?php if (isLoggedIn() && hasPermission('kehoachbaoduong.view')): ?>
                 <li>
-                    <a href="<?php echo appUrl('kehoachbaoduongdinhky.php'); ?>" class="flex items-center px-3 py-2 rounded hover:bg-blue-600">
+                    <div id="baoduongMenuBtn" class="flex items-center px-3 py-2 rounded hover:bg-blue-600 cursor-pointer select-none">
                         <i class="fas fa-tools mr-2"></i> Bảo dưỡng định kỳ
-                    </a>
+                        <i id="baoduongCaret" class="fas fa-caret-down ml-auto transition-transform"></i>
+                    </div>
+                    <ul id="baoduongMenu" class="ml-6 mt-1 space-y-1 text-sm hidden">
+                        <li>
+                            <a href="<?php echo appUrl('kehoachbaoduongdinhky.php'); ?>" class="flex items-center px-3 py-2 rounded hover:bg-blue-500 bg-blue-800/80">
+                                <i class="fas fa-calendar-alt mr-2"></i> Kế hoạch bảo dưỡng định kỳ
+                            </a>
+                        </li>
+                        <li>
+                            <a href="<?php echo appUrl('homay.php'); ?>" class="flex items-center px-3 py-2 rounded hover:bg-blue-500 bg-blue-800/80">
+                                <i class="fas fa-layer-group mr-2"></i> Quản lý họ máy
+                            </a>
+                        </li>
+                        <li>
+                            <a href="https://drive.google.com/file/d/1K5MVdQCxR0n3QNU40pLPZaTdLUmofMlx/view?usp=drive_link" target="_blank" rel="noopener noreferrer" class="flex items-center px-3 py-2 rounded hover:bg-blue-500 bg-blue-800/80">
+                                <i class="fas fa-question-circle mr-2"></i> Hướng dẫn lập kế hoạch BDĐK
+                            </a>
+                        </li>
+                    </ul>
                 </li>
                 <?php endif; ?>
 
@@ -412,6 +435,32 @@ if (file_exists($dbSelectionFile)) {
                             </a>
                         </li>
                         <?php endif; ?>
+                    </ul>
+                </li>
+                <?php endif; ?>
+
+                <!-- 5.5. Quản lý tài sản -->
+                <?php
+                $taiSanMenu = [];
+                if (isLoggedIn()) {
+                    require_once __DIR__ . '/../../includes/tai_san.php';
+                    $taiSanMenu = taiSanMenuItems();
+                }
+                ?>
+                <?php if ($taiSanMenu): ?>
+                <li>
+                    <div id="taiSanMenuBtn" class="flex items-center px-3 py-2 rounded hover:bg-blue-600 cursor-pointer select-none">
+                        <i class="fas fa-warehouse mr-2"></i> Quản lý tài sản
+                        <i id="taiSanCaret" class="fas fa-caret-down ml-auto transition-transform"></i>
+                    </div>
+                    <ul id="taiSanMenu" class="ml-6 mt-1 space-y-1 text-sm hidden">
+                        <?php foreach ($taiSanMenu as $taiSanSlug => $taiSanEntity): ?>
+                        <li>
+                            <a href="<?php echo htmlspecialchars(taiSanUrl($taiSanSlug)); ?>" class="flex items-center px-3 py-2 rounded hover:bg-blue-500 bg-blue-800/80">
+                                <i class="fas <?php echo htmlspecialchars($taiSanEntity['icon']); ?> mr-2"></i> <?php echo htmlspecialchars($taiSanEntity['title']); ?>
+                            </a>
+                        </li>
+                        <?php endforeach; ?>
                     </ul>
                 </li>
                 <?php endif; ?>
@@ -826,6 +875,17 @@ if (bangcanhbaoBtn && bangcanhbaoMenu && bangcanhbaoCaret) {
     });
 }
 
+// Expand/collapse menu Bảo dưỡng định kỳ
+const baoduongBtn = document.getElementById('baoduongMenuBtn');
+const baoduongMenu = document.getElementById('baoduongMenu');
+const baoduongCaret = document.getElementById('baoduongCaret');
+if (baoduongBtn && baoduongMenu && baoduongCaret) {
+    baoduongBtn.addEventListener('click', function() {
+        baoduongMenu.classList.toggle('hidden');
+        baoduongCaret.classList.toggle('rotate-180');
+    });
+}
+
 // Expand/collapse menu Lô & Mỏ
 const loMoBtn = document.getElementById('loMoMenuBtn');
 const loMoMenu = document.getElementById('loMoMenu');
@@ -834,6 +894,17 @@ if (loMoBtn && loMoMenu && loMoCaret) {
     loMoBtn.addEventListener('click', function() {
         loMoMenu.classList.toggle('hidden');
         loMoCaret.classList.toggle('rotate-180');
+    });
+}
+
+// Expand/collapse menu Quản lý tài sản
+const taiSanBtn = document.getElementById('taiSanMenuBtn');
+const taiSanMenu = document.getElementById('taiSanMenu');
+const taiSanCaret = document.getElementById('taiSanCaret');
+if (taiSanBtn && taiSanMenu && taiSanCaret) {
+    taiSanBtn.addEventListener('click', function() {
+        taiSanMenu.classList.toggle('hidden');
+        taiSanCaret.classList.toggle('rotate-180');
     });
 }
 </script>

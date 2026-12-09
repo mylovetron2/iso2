@@ -90,6 +90,20 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                     <option value="dalap" <?php echo $trangthai === 'dalap' ? 'selected' : ''; ?>>Đã chọn quý</option>
                 </select>
             </div>
+            <?php if ($showNhomLoai): ?>
+            <div>
+                <label class="block text-sm font-medium mb-1">Nhóm loại:</label>
+                <select name="nhomloai" class="border rounded px-3 py-2" onchange="this.form.submit()">
+                    <option value="" <?php echo $nhomLoaiFilter === '' ? 'selected' : ''; ?>>Tất cả</option>
+                    <option value="__none__" <?php echo $nhomLoaiFilter === '__none__' ? 'selected' : ''; ?>>Chưa có nhóm loại</option>
+                    <?php foreach ($nhomLoaiFilterOptions as $option): ?>
+                        <option value="<?php echo htmlspecialchars($option, ENT_QUOTES, 'UTF-8'); ?>" <?php echo mb_strtoupper($nhomLoaiFilter, 'UTF-8') === mb_strtoupper($option, 'UTF-8') ? 'selected' : ''; ?>>
+                            <?php echo htmlspecialchars($option, ENT_QUOTES, 'UTF-8'); ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <?php endif; ?>
             <div class="flex shrink-0">
                 <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded mr-2">
                     <i class="fas fa-search mr-1"></i> Tìm
@@ -130,19 +144,19 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 <i class="fas fa-plus mr-1"></i> Thêm dòng
             </button>
         <?php endif; ?>
-        <a href="kehoachbaoduong2027.php?action=exportPdf&search=<?php echo urlencode($search); ?>" target="_blank" rel="noopener"
+        <a href="kehoachbaoduong2027.php?action=exportPdf&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>" target="_blank" rel="noopener"
            class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm">
             <i class="fas fa-file-pdf mr-1"></i> In PDF
         </a>
-        <a href="kehoachbaoduong2027.php?action=exportPdfMauMoi&search=<?php echo urlencode($search); ?>" target="_blank" rel="noopener"
+        <a href="kehoachbaoduong2027.php?action=exportPdfMauMoi&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>" target="_blank" rel="noopener"
            class="bg-red-700 hover:bg-red-800 text-white px-3 py-1 rounded text-sm">
             <i class="fas fa-file-pdf mr-1"></i> In PDF mẫu mới
         </a>
-        <a href="kehoachbaoduong2027.php?action=exportWord&search=<?php echo urlencode($search); ?>"
+        <a href="kehoachbaoduong2027.php?action=exportWord&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>"
            class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1 rounded text-sm">
             <i class="fas fa-file-word mr-1"></i> In Word
         </a>
-        <a href="kehoachbaoduong2027.php?action=exportWordMauMoi&search=<?php echo urlencode($search); ?>"
+        <a href="kehoachbaoduong2027.php?action=exportWordMauMoi&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>"
            class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1 rounded text-sm">
             <i class="fas fa-file-word mr-1"></i> In Word mẫu mới
         </a>
@@ -308,7 +322,10 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                             </td>
                         <?php endforeach; ?>
                         <td class="px-2 py-1 text-sm text-gray-600 border-l border-gray-300">
-                            <?php echo htmlspecialchars($formatDate($ref['ngay_thuc_hien'] ?? '')); ?>
+                            <?php echo htmlspecialchars(implode(', ', array_filter(array_map(
+                                $formatDate,
+                                $ref['ngay_thuc_hien_list'] ?? [$ref['ngay_thuc_hien'] ?? '']
+                            )))); ?>
                         </td>
                         <td class="px-2 py-1 border-l border-gray-300">
                             <?php echo $renderUnitSelect('unit-select unit-chinh', $donViChinh, $donViOptions); ?>
@@ -663,7 +680,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                         document.getElementById('total-devices').textContent =
                             document.querySelectorAll('.plan-row').length.toLocaleString('en-US');
                         updateTotals();
-                    } else if (url.searchParams.get('search') || url.searchParams.get('trangthai')) {
+                    } else if (url.searchParams.get('search') || url.searchParams.get('trangthai') || url.searchParams.get('nhomloai')) {
                         status.textContent = 'Đã thêm dòng; dòng mới không thuộc kết quả lọc hiện tại.';
                     } else {
                         throw new Error('Không tìm thấy dòng vừa thêm');

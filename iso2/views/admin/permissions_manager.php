@@ -160,6 +160,16 @@ $allPermissions = [
     'yeucaumuavattu.manage' => 'Xử lý yêu cầu mua vật tư',
 ];
 
+// Quyền Quản lý tài sản: mỗi trang có view/create/edit/delete (khai báo trong includes/tai_san.php)
+require_once __DIR__ . '/../../includes/tai_san.php';
+$taiSanPermissions = [];
+foreach (taiSanPermissionGroups() as $taiSanPerm => $taiSanTitle) {
+    foreach (['view' => 'Xem', 'create' => 'Thêm', 'edit' => 'Sửa', 'delete' => 'Xóa'] as $taiSanAction => $taiSanVerb) {
+        $allPermissions[$taiSanPerm . '.' . $taiSanAction] = $taiSanVerb . ' ' . mb_strtolower($taiSanTitle, 'UTF-8');
+        $taiSanPermissions[] = $taiSanPerm . '.' . $taiSanAction;
+    }
+}
+
 // Cập nhật quyền cho role
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['role_id'])) {
     $roleId = (int)$_POST['role_id'];
@@ -206,6 +216,7 @@ $permissionGroups = [
     'Điều hướng' => ['congviec_cua_toi.view', 'filemanager.view', 'link_menu_iso.view', 'huongdan.view'],
     'Quy trình ISO' => ['quytrinh.view', 'quytrinh.manage'],
     'Yêu cầu mua vật tư' => ['yeucaumuavattu.view', 'yeucaumuavattu.create', 'yeucaumuavattu.manage'],
+    'Quản lý tài sản' => $taiSanPermissions,
 ];
 ?>
 <div class="max-w-6xl mx-auto bg-white rounded-lg shadow-md p-4 md:p-8 mt-4 md:mt-8">

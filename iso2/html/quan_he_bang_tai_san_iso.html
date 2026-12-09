@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quan hệ bảng quản lý tài sản (_iso)</title>
+  <style>
+    :root {
+      --ink: #17212b; --muted: #596875; --line: #d5dee6;
+      --blue: #175b8c; --blue-soft: #edf6fc;
+      --green: #23734e; --green-soft: #edf8f1;
+      --amber: #91520b; --amber-soft: #fff6e9;
+      --grey-soft: #f1f3f5;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: #edf1f5; font: 14px/1.5 "Segoe UI", Arial, sans-serif; }
+    main { width: min(1400px, calc(100% - 32px)); margin: 24px auto; padding: 32px; background: #fff; box-shadow: 0 4px 20px rgba(23,33,43,.12); }
+    h1 { margin: 0 0 4px; color: var(--blue); font-size: 28px; }
+    h2 { margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 2px solid var(--blue); color: var(--blue); font-size: 20px; }
+    .muted { color: var(--muted); }
+    .notice { padding: 12px 14px; border-left: 4px solid var(--amber); background: var(--amber-soft); }
+    .notice ul { margin: 6px 0 0; padding-left: 20px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 12px 0; font-size: 13px; }
+    .tag { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 700; color: #fff; }
+    .tag.pk { background: var(--amber); } .tag.fk { background: var(--blue); } .tag.nn { background: var(--green); }
+    .diagram { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: #fafcfd; }
+    svg text { font-family: "Segoe UI", Arial, sans-serif; }
+    .box rect.bg { fill: #fff; stroke: var(--blue); stroke-width: 1.5; }
+    .box rect.hd { fill: var(--blue); }
+    .box.ext rect.bg { stroke: #7b8794; stroke-dasharray: 5 3; }
+    .box.ext rect.hd { fill: #7b8794; }
+    .box text.title { fill: #fff; font-size: 13px; font-weight: 700; }
+    .box text.col { fill: var(--ink); font-size: 12px; }
+    .box text.col.pk { font-weight: 700; fill: var(--amber); }
+    .box text.col.fk { fill: var(--blue); }
+    .box line.sep { stroke: var(--line); }
+    .rel { fill: none; stroke: #8aa3b5; stroke-width: 1.6; }
+    .rel.on { stroke: #d9480f; stroke-width: 2.6; }
+    .rel.dim { opacity: .15; }
+    .box.dim { opacity: .35; }
+    .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: 16px; }
+    .card { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+    .card h3 { margin: 0; padding: 8px 12px; background: var(--blue-soft); color: var(--blue); font-size: 15px; }
+    .card h3 small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
+    .card.ext h3 { background: var(--grey-soft); color: #4a5560; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 4px 8px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: #f7f9fb; font-weight: 600; }
+    td.n { font-family: Consolas, monospace; white-space: nowrap; }
+    td.t { color: var(--muted); font-family: Consolas, monospace; white-space: nowrap; }
+    .rels th, .rels td { border: 1px solid var(--line); }
+    code { padding: 0 4px; background: var(--grey-soft); border-radius: 3px; font-family: Consolas, monospace; }
+    @media print { body { background: #fff; } main { box-shadow: none; width: 100%; margin: 0; padding: 0; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Quan hệ bảng quản lý tài sản</h1>
+  <p class="muted">Các bảng đặt tên có đuôi <code>_iso</code> – mô tả từ file nhập liệu: Nhà cung cấp, Vị trí, Nhóm, Loại và Danh sách tài sản.</p>
+
+  <div class="notice">
+    <strong>Quy tắc nghiệp vụ</strong>
+    <ul>
+      <li>Mọi bảng đều có cột <code>id</code> (số tự tăng, <code>int identity</code>) làm khóa chính; khóa ngoại tham chiếu tới <code>id</code> (đặt tên <code>&lt;tên&gt;_id</code>). Các cột mã nghiệp vụ (<code>ma_...</code>) là duy nhất (<b>UQ</b>), dùng để nhập liệu/đối chiếu.</li>
+      <li><code>vi_tri_tai_san_iso.quan_ly</code>: <code>TAT_CA</code> | <code>VAT_TU</code> | <code>TAI_SAN</code>.</li>
+      <li><code>loai_tai_san_iso.cach_quan_ly</code>: <code>THEO_MA</code> | <code>THEO_SO_LUONG</code>. Nếu <code>THEO_MA</code> thì bỏ trống <code>bao_hanh</code> và <code>tai_san_iso.so_luong</code> luôn bằng 1; nếu <code>THEO_SO_LUONG</code> thì điền <code>bao_hanh</code> (<code>CO_BAO_HANH</code> | <code>KHONG_BAO_HANH</code>) và <code>so_luong</code> &gt; 0 (số thực).</li>
+      <li>Cấp phát được gộp vào <code>tai_san_iso</code>: <code>doi_tuong_su_dung</code> = <code>NHAN_VIEN</code> thì điền <code>nhan_vien</code>; = <code>PHONG_BAN</code> thì điền <code>phong_ban_id</code>; khi đã chọn đối tượng thì bắt buộc có <code>ngay_cap_phat</code> và <code>so_bien_ban</code>. <code>nguoi_quan_ly</code>, <code>nhan_vien</code>, <code>nguoi_dai_dien</code> là trường nhập text. Chưa có đối tượng sử dụng → <code>trang_thai</code> = <code>CHUA_SU_DUNG</code>, ngược lại = <code>DANG_SU_DUNG</code>.</li>
+      <li>Gợi ý quy tắc mã tài sản: <code>mã vị trí . mã nhóm tài sản . mã loại tài sản . số thứ tự</code>, ví dụ <code>HTA.CCDC.BAN.00001</code>.</li>
+    </ul>
+  </div>
+
+  <h2>1. Sơ đồ quan hệ</h2>
+  <div class="legend">
+    <span><span class="tag pk">PK</span> khóa chính</span>
+    <span><span class="tag fk">FK</span> khóa ngoại</span>
+    <span><b>UQ</b> mã duy nhất</span>
+    <span><span class="tag nn">*</span> bắt buộc (NOT NULL)</span>
+    <span>Đường nối: <b>1</b> = bảng cha, <b>N</b> = bảng con</span>
+    <span>Khung nét đứt = bảng tham chiếu ngoài hệ thống tài sản</span>
+    <span class="muted">Rê chuột vào bảng để làm nổi bật quan hệ.</span>
+  </div>
+  <div class="diagram"><svg id="erd" xmlns="http://www.w3.org/2000/svg"></svg></div>
+
+  <h2>2. Danh sách quan hệ</h2>
+  <table class="rels" id="rel-table">
+    <thead><tr><th>Bảng con (N)</th><th>Cột khóa ngoại</th><th>Bảng cha (1)</th><th>Cột khóa chính</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>3. Chi tiết các bảng</h2>
+  <div class="card-grid" id="cards"></div>
+</main>
+
+<script>
+(function () {
+  // Cột: [tên, kiểu, cờ, mô tả]; cờ: pk, nn, fk:bảng.cột; d = hiển thị thêm trong sơ đồ
+  var T = [
+    { n: 'nhom_ncc_iso', title: 'Nhóm nhà cung cấp', x: 20, y: 30, cols: [
+      ['id', 'int identity', 'pk', 'ID tự tăng'],
+      ['ma_nhom_ncc', 'varchar(50)', 'nn uq d', 'Mã nhóm NCC (duy nhất)'],
+      ['ten_nhom_ncc', 'nvarchar(255)', 'nn d', 'Tên nhóm NCC']] },
+    { n: 'nha_cung_cap_iso', title: 'Nhà cung cấp tài sản', x: 20, y: 160, cols: [
+      ['id', 'int identity', 'pk', 'ID tự tăng'],
+      ['ma_ncc', 'varchar(50)', 'nn uq d', 'Mã NCC (*) (duy nhất)'],
+      ['ten_ncc', 'nvarchar(255)', 'nn d', 'Tên NCC (*)'],
+      ['nhom_ncc_id', 'int', 'fk:nhom_ncc_iso.id', 'Nhóm NCC (Mã nhóm NCC)'],
+      ['dia_chi', 'nvarchar(500)', '', 'Địa chỉ'],
+      ['ma_so_thue', 'varchar(20)', '', 'Mã số thuế'],
+      ['dien_thoai', 'varchar(30)', '', 'Điện thoại'],
+      ['fax', 'varchar(30)', '', 'Fax'],
+      ['email', 'varchar(150)', '', 'Email'],
+      ['website', 'varchar(200)', '', 'Website'],
+      ['tk_ngan_hang', 'varchar(50)', '', 'Tài khoản ngân hàng'],
+      ['mo_tai', 'nvarchar(255)', '', 'Mở tại (ngân hàng)'],
+      ['ghi_chu', 'nvarchar(500)', '', 'Ghi chú']] },
+    { n: 'lien_he_ncc_iso', title: 'Người liên hệ của NCC', x: 20, y: 330, cols: [
+      ['id', 'int identity', 'pk', 'ID tự tăng'],
+      ['ncc_id', 'int', 'nn fk:nha_cung_cap_iso.id', 'Thuộc NCC'],
+      ['ho_ten', 'nvarchar(150)', 'd', 'Họ và tên người liên hệ'],
+      ['xung_ho', 'nvarchar(20)', '', 'Xưng hô'],
+      ['chuc_danh', 'nvarchar(100)', '', 'Chức danh'],
+      ['dt_nha_rieng', 'varchar(30)', '', 'ĐT nhà riêng'],
+      ['dt_di_dong', 'varchar(30)', '', 'ĐT di động'],
+      ['dt_co_quan', 'varchar(30)', '', 'ĐT cơ quan'],
+      ['email', 'varchar(150)', '', 'Email'],
+      ['dia_chi', 'nvarchar(500)', '', 'Địa chỉ'],
+      ['so_cmnd_tcc', 'varchar(30)', '', 'Số CMND/TCC'],
+      ['ngay_cap', 'date', '', 'Ngày cấp'],
+      ['noi_cap', 'nvarchar(150)', '', 'Nơi cấp']] },
+
+    { n: 'tai_san_iso', title: 'Danh sách tài sản', x: 380, y: 60, cols: [
+      ['id', 'int identity', 'pk', 'ID tự tăng'],
+      ['ma_tai_san', 'varchar(50)', 'nn uq d', 'Mã tài sản (*) (duy nhất) – vd: HTA.CCDC.BAN.00001'],
+      ['ten_tai_san', 'nvarchar(255)', 'nn d', 'Tên tài sản (*)'],
+      ['don_vi_quan_ly_id', 'int', 'nn fk:co_cau_to_chuc_iso.id', 'Đơn vị quản lý (*)'],
+      ['nguoi_quan_ly', 'nvarchar(150)', 'nn d', 'Người quản lý (*) – nhập text, không tham chiếu bảng nhân viên'],
+      ['loai_ts_id', 'int', 'nn fk:loai_tai_san_iso.id', 'Loại tài sản (*)'],
+      ['vi_tri_id', 'int', 'nn fk:vi_tri_tai_san_iso.id', 'Vị trí tài sản (*)'],
+      ['ncc_id', 'int', 'fk:nha_cung_cap_iso.id', 'Nhà cung cấp'],
+      ['ngay_mua', 'date', 'nn', 'Ngày mua (*)'],
+      ['so_luong', 'decimal(18,2)', 'nn', 'Số lượng (*) – số thực; quản lý theo mã luôn = 1'],
+      ['don_vi_tinh', 'nvarchar(30)', '', 'Đơn vị tính'],
+      ['don_gia', 'decimal(18,2)', '', 'Đơn giá'],
+      ['thanh_tien', 'decimal(18,2)', '', 'Thành tiền'],
+      ['la_tscd', 'bit', '', 'Là tài sản cố định (CÓ/KHÔNG)'],
+      ['dong_bo_amis', 'bit', '', 'Đồng bộ sang Amis kế toán (CÓ/KHÔNG)'],
+      ['so_serial', 'varchar(100)', '', 'Số serial'],
+      ['quy_cach', 'nvarchar(500)', '', 'Quy cách tài sản'],
+      ['nguon_goc', 'nvarchar(255)', '', 'Nguồn gốc'],
+      ['so_hop_dong', 'varchar(50)', '', 'Số hợp đồng'],
+      ['ghi_chu', 'nvarchar(500)', '', 'Ghi chú'],
+      ['thoi_gian_bao_hanh', 'int', '', 'Thời gian bảo hành'],
+      ['dvt_thoi_gian_bao_hanh', 'nvarchar(20)', '', 'Đơn vị tính thời gian bảo hành'],
+      ['han_bao_hanh', 'date', '', 'Hạn bảo hành'],
+      ['dieu_kien_bao_hanh', 'nvarchar(500)', '', 'Điều kiện bảo hành'],
+      ['trang_thai', 'varchar(20)', 'nn', "CHUA_SU_DUNG (mặc định) | DANG_SU_DUNG"],
+      ['doi_tuong_su_dung', 'varchar(10)', '', 'PHONG_BAN | NHAN_VIEN (cấp phát)'],
+      ['nhan_vien', 'nvarchar(150)', '', 'Nhân viên sử dụng – text (nếu đối tượng là NHAN_VIEN)'],
+      ['phong_ban_id', 'int', 'fk:co_cau_to_chuc_iso.id', 'Phòng ban sử dụng (nếu đối tượng là PHONG_BAN)'],
+      ['nguoi_dai_dien', 'nvarchar(150)', '', 'Người đại diện – text'],
+      ['ngay_cap_phat', 'date', '', 'Ngày cấp phát'],
+      ['so_bien_ban', 'varchar(50)', '', 'Số biên bản (bắt buộc khi đã cấp phát)']] },
+
+    { n: 'loai_tai_san_iso', title: 'Loại tài sản', x: 740, y: 30, cols: [
+      ['id', 'int identity', 'pk', 'ID tự tăng'],
+      ['ma_loai_ts', 'varchar(50)', 'nn uq d', 'Mã loại tài sản (*) (duy nhất) – vd: XT'],
+      ['ten_loai_ts', 'nvarchar(255)', 'nn d', 'Tên loại tài sản (*) – vd: Xe tải'],
+      ['nhom_ts_id', 'int', 'nn fk:nhom_tai_san_iso.id', 'Thuộc nhóm tài sản (*) – vd: PTVT'],
+      ['cach_quan_ly', 'varchar(20)', 'nn', 'THEO_MA | THEO_SO_LUONG'],
+      ['bao_hanh', 'varchar(20)', '', 'CO_BAO_HANH | KHONG_BAO_HANH (chỉ điền khi THEO_SO_LUONG)'],
+      ['ghi_chu', 'nvarchar(500)', '', 'Ghi chú']] },
+    { n: 'nhom_tai_san_iso', title: 'Nhóm tài sản (phân cấp)', x: 740, y: 210, cols: [
+      ['id', 'int identity', 'pk', 'ID tự tăng'],
+      ['ma_nhom_ts', 'varchar(50)', 'nn uq d', 'Mã nhóm tài sản (*) (duy nhất)'],
+      ['ten_nhom_ts', 'nvarchar(255)', 'nn d', 'Tên nhóm tài sản (*)'],
+      ['nhom_cha_id', 'int', 'fk:nhom_tai_san_iso.id', 'Thuộc nhóm tài sản (cha)']] },
+    { n: 'vi_tri_tai_san_iso', title: 'Vị trí tài sản (phân cấp)', x: 740, y: 350, cols: [
+      ['id', 'int identity', 'pk', 'ID tự tăng'],
+      ['ma_vi_tri', 'varchar(50)', 'nn uq d', 'Mã vị trí (*) (duy nhất)'],
+      ['ten_vi_tri', 'nvarchar(255)', 'nn d', 'Tên vị trí (*)'],
+      ['quan_ly', 'varchar(10)', 'nn', 'TAT_CA | VAT_TU | TAI_SAN (*)'],
+      ['vi_tri_cha_id', 'int', 'fk:vi_tri_tai_san_iso.id', 'Thuộc vị trí (cha)'],
+      ['don_vi_quan_ly_id', 'int', 'nn fk:co_cau_to_chuc_iso.id', 'Đơn vị / phòng ban quản lý (*)'],
+      ['ghi_chu', 'nvarchar(500)', '', 'Ghi chú']] },
+
+    { n: 'khau_hao_tai_san_iso', title: 'Khấu hao / phân bổ tài sản', x: 1100, y: 60, cols: [
+      ['id', 'int identity', 'pk', 'ID tự tăng'],
+      ['tai_san_id', 'int', 'nn fk:tai_san_iso.id', 'Tài sản'],
+      ['gia_tri_tinh_khau_hao', 'decimal(18,2)', '', 'Giá trị tính khấu hao/phân bổ'],
+      ['thoi_gian_khau_hao', 'int', '', 'Thời gian khấu hao/phân bổ'],
+      ['dvt_thoi_gian_khau_hao', 'nvarchar(20)', '', 'Đơn vị tính thời gian khấu hao/phân bổ'],
+      ['ngay_bat_dau_khau_hao', 'date', '', 'Ngày bắt đầu khấu hao/phân bổ'],
+      ['thoi_gian_con_lai', 'int', '', 'Thời gian còn lại'],
+      ['khau_hao_luy_ke', 'decimal(18,2)', '', 'Khấu hao/phân bổ lũy kế'],
+      ['gia_tri_con_lai', 'decimal(18,2)', '', 'Giá trị còn lại']] },
+
+    { n: 'co_cau_to_chuc_iso', title: 'Cơ cấu tổ chức (đơn vị/phòng ban)', ext: 1, x: 380, y: 560, cols: [
+      ['id', 'int identity', 'pk', 'ID tự tăng'],
+      ['ma_don_vi', 'varchar(50)', 'nn uq d', 'Mã đơn vị / phòng ban (duy nhất)'],
+      ['ten_don_vi', 'nvarchar(255)', 'nn d', 'Tên đơn vị / phòng ban']] }
+  ];
+
+  var W = 300, HD = 28, RH = 22, byName = {}, NS = 'http://www.w3.org/2000/svg';
+  T.forEach(function (t) {
+    byName[t.n] = t;
+    t.diag = t.cols.filter(function (c) { return /\b(pk|fk:|d)\b/.test(c[2]) || /fk:/.test(c[2]); });
+    t.h = HD + t.diag.length * RH + 6;
+    t.cols.forEach(function (c) {
+      var m = /fk:([a-z_]+)\.([a-z_]+)/.exec(c[2]);
+      c.fk = m ? { t: m[1], c: m[2] } : null;
+      c.pk = /\bpk\b/.test(c[2]);
+      c.uq = /\buq\b/.test(c[2]);
+      c.nn = /\bnn\b/.test(c[2]) || c.pk;
+    });
+  });
+
+  function el(tag, attrs, parent, text) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function rowY(t, col) {
+    return t.y + HD + t.diag.indexOf(col) * RH + RH / 2;
+  }
+
+  var svg = document.getElementById('erd');
+  var maxX = 0, maxY = 0;
+  T.forEach(function (t) { maxX = Math.max(maxX, t.x + W); maxY = Math.max(maxY, t.y + t.h); });
+  svg.setAttribute('viewBox', '0 0 ' + (maxX + 60) + ' ' + (maxY + 30));
+  svg.setAttribute('width', maxX + 60);
+  svg.setAttribute('height', maxY + 30);
+
+  var relLayer = el('g', {}, svg), boxLayer = el('g', {}, svg);
+  var rels = [], tbody = document.querySelector('#rel-table tbody');
+
+  T.forEach(function (child) {
+    child.cols.forEach(function (c) {
+      if (!c.fk) return;
+      var parent = byName[c.fk.t];
+      var pcol = parent.cols.filter(function (p) { return p[0] === c.fk.c; })[0];
+      var y1 = rowY(child, c), y2 = rowY(parent, pcol), x1, x2, d, lx1, lx2;
+      if (child === parent) {
+        x1 = x2 = child.x + W;
+        d = 'M' + x1 + ',' + y1 + ' C' + (x1 + 55) + ',' + y1 + ' ' + (x1 + 55) + ',' + y2 + ' ' + x2 + ',' + y2;
+        lx1 = x1 + 8; lx2 = x2 + 8;
+      } else if (child.x === parent.x) {
+        x1 = x2 = child.x + W;
+        d = 'M' + x1 + ',' + y1 + ' C' + (x1 + 60) + ',' + y1 + ' ' + (x2 + 60) + ',' + y2 + ' ' + x2 + ',' + y2;
+        lx1 = x1 + 8; lx2 = x2 + 8;
+      } else if (child.x < parent.x) {
+        x1 = child.x + W; x2 = parent.x;
+        d = 'M' + x1 + ',' + y1 + ' C' + (x1 + 50) + ',' + y1 + ' ' + (x2 - 50) + ',' + y2 + ' ' + x2 + ',' + y2;
+        lx1 = x1 + 8; lx2 = x2 - 8;
+      } else {
+        x1 = child.x; x2 = parent.x + W;
+        d = 'M' + x1 + ',' + y1 + ' C' + (x1 - 50) + ',' + y1 + ' ' + (x2 + 50) + ',' + y2 + ' ' + x2 + ',' + y2;
+        lx1 = x1 - 8; lx2 = x2 + 8;
+      }
+      var g = el('g', {}, relLayer);
+      el('path', { d: d, class: 'rel' }, g);
+      var anchor = function (lx, x) { return lx > x ? 'start' : 'end'; };
+      el('text', { x: lx1, y: y1 - 4, 'text-anchor': anchor(lx1, x1), 'font-size': 11, 'font-weight': 700, fill: '#d9480f' }, g, 'N');
+      el('text', { x: lx2, y: y2 - 4, 'text-anchor': anchor(lx2, x2), 'font-size': 11, 'font-weight': 700, fill: '#175b8c' }, g, '1');
+      rels.push({ from: child.n, to: parent.n, g: g });
+
+      var tr = document.createElement('tr');
+      [child.n, c[0], parent.n, pcol[0]].forEach(function (v) {
+        var td = document.createElement('td'); td.className = 'n'; td.textContent = v; tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+  });
+
+  var boxes = {};
+  T.forEach(function (t) {
+    var g = el('g', { class: 'box' + (t.ext ? ' ext' : ''), transform: 'translate(' + t.x + ',' + t.y + ')' }, boxLayer);
+    boxes[t.n] = g;
+    el('rect', { class: 'bg', width: W, height: t.h, rx: 6 }, g);
+    el('rect', { class: 'hd', width: W, height: HD, rx: 6 }, g);
+    el('rect', { class: 'hd', y: HD - 8, width: W, height: 8 }, g);
+    el('text', { class: 'title', x: 10, y: 19 }, g, t.n);
+    t.diag.forEach(function (c, i) {
+      var y = HD + i * RH;
+      if (i) el('line', { class: 'sep', x1: 0, x2: W, y1: y, y2: y }, g);
+      var tag = c.pk ? 'PK' : (c.fk ? 'FK' : (c.uq ? 'UQ' : ''));
+      var cls = 'col' + (c.pk ? ' pk' : c.fk ? ' fk' : '');
+      el('text', { class: cls, x: 10, y: y + 15 }, g, (c.nn && !c.pk ? '* ' : '') + c[0]);
+      el('text', { class: 'col', x: W - 10, y: y + 15, 'text-anchor': 'end', fill: '#8a96a1' }, g, tag);
+    });
+    g.addEventListener('mouseenter', function () { highlight(t.n); });
+    g.addEventListener('mouseleave', function () { highlight(null); });
+  });
+
+  function highlight(name) {
+    var related = {};
+    rels.forEach(function (r) {
+      var on = name && (r.from === name || r.to === name);
+      var path = r.g.firstChild;
+      path.setAttribute('class', 'rel' + (on ? ' on' : (name ? ' dim' : '')));
+      if (on) { related[r.from] = related[r.to] = true; }
+    });
+    T.forEach(function (t) {
+      boxes[t.n].setAttribute('class', 'box' + (t.ext ? ' ext' : '') + (name && t.n !== name && !related[t.n] ? ' dim' : ''));
+    });
+  }
+
+  // Thẻ chi tiết từng bảng
+  var cards = document.getElementById('cards');
+  T.forEach(function (t) {
+    var card = document.createElement('div');
+    card.className = 'card' + (t.ext ? ' ext' : '');
+    var h = document.createElement('h3');
+    h.textContent = t.n;
+    var s = document.createElement('small');
+    s.textContent = t.title + (t.ext ? ' (bảng tham chiếu)' : '');
+    h.appendChild(s);
+    card.appendChild(h);
+    var tb = document.createElement('table');
+    tb.innerHTML = '<thead><tr><th>Cột</th><th>Kiểu</th><th>Khóa</th><th>Mô tả</th></tr></thead>';
+    var body = document.createElement('tbody');
+    t.cols.forEach(function (c) {
+      var tr = document.createElement('tr');
+      var key = c.pk ? 'PK' : (c.uq ? 'UQ' : '');
+      if (c.fk) key += (key ? ', ' : '') + 'FK → ' + c.fk.t + '.' + c.fk.c;
+      var vals = [c[0] + (c.nn && !c.pk ? ' *' : ''), c[1], key, c[3]];
+      vals.forEach(function (v, i) {
+        var td = document.createElement('td');
+        td.className = i === 0 ? 'n' : (i === 1 ? 't' : '');
+        td.textContent = v;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+    tb.appendChild(body);
+    card.appendChild(tb);
+    cards.appendChild(card);
+  });
+})();
+</script>
+</body>
+</html>

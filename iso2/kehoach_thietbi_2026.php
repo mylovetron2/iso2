@@ -60,6 +60,7 @@ if ($teamMode) {
 // === LOCK STATE (mỗi năm một cờ khóa riêng) ===
 $lockFile = __DIR__ . '/kehoach_' . $nam . '_lock.flag';
 $isLocked = file_exists($lockFile);
+$canUploadFiles = !$teamMode && (!$isLocked || hasAdminAccount());
 
 // Chế độ Đội: chỉ sửa khi năm đã được admin tạo, chưa khóa, và thiết bị thuộc bộ phận của người dùng
 $sttInTeamScope = function ($stt) use ($db, $teamScope): bool {
@@ -296,7 +297,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_file_action'])) 
         exit;
     }
 
-    if ($isLocked) {
+    if ($isLocked && !($fileAction === 'upload' && $canUploadFiles)) {
         echo json_encode(['success' => false, 'message' => 'Kế hoạch năm ' . $nam . ' đang bị khóa!']);
         exit;
     }
@@ -730,7 +731,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_plan'])) {
 $search = $_GET['search'] ?? '';
 $loaitb = $teamMode ? '' : ($_GET['loaitb'] ?? '');
 $bophansh = $teamScope !== null ? '' : ($_GET['bophansh'] ?? '');
-$hosoFilter = (!$teamMode && ($_GET['hoso'] ?? '') === 'co') ? 'co' : '';
+$hosoFilter = (!$teamMode && in_array($_GET['hoso'] ?? '', ['co', 'chua'], true)) ? $_GET['hoso'] : '';
 $kehoachFilter = $_GET['kehoach'] ?? ''; // 'all', 'co', 'chua'
 $sortOrder = $teamMode ? 'default' : ($_GET['sort'] ?? 'default'); // 'default', 'doith'
 $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
@@ -791,11 +792,13 @@ if ($teamScope !== null) {
     $where[] = 'bophansh IN (' . implode(',', $bophanPlaceholders) . ')';
 }
 
-if ($hosoFilter === 'co') {
+if ($hosoFilter === 'co' || $hosoFilter === 'chua') {
     $sttsWithFiles = kehoachEquipmentSttsWithFiles();
-    $where[] = $sttsWithFiles
-        ? 't.stt IN (' . implode(',', $sttsWithFiles) . ')'
-        : '1 = 0';
+    if ($sttsWithFiles) {
+        $where[] = 't.stt ' . ($hosoFilter === 'co' ? 'IN' : 'NOT IN') . ' (' . implode(',', $sttsWithFiles) . ')';
+    } elseif ($hosoFilter === 'co') {
+        $where[] = '1 = 0';
+    }
 }
 
 $whereClause = implode(' AND ', $where);
@@ -1163,6 +1166,7 @@ require_once __DIR__ . '/views/layouts/header.php';
             <select name="hoso" onchange="this.form.submit()">
                 <option value="">-- Tất cả hồ sơ --</option>
                 <option value="co" <?= $hosoFilter === 'co' ? 'selected' : '' ?>>Có hồ sơ (&gt;0)</option>
+                <option value="chua" <?= $hosoFilter === 'chua' ? 'selected' : '' ?>>Không có hồ sơ (0)</option>
             </select>
             
             <select name="sort" onchange="this.form.submit()">
@@ -1300,7 +1304,24 @@ require_once __DIR__ . '/views/layouts/header.php';
                                 </td>
                                 <?php endif; ?>
                                 <td><?= $displaySTT++ ?></td>
-                                <td><a href="/iso2/bangcanhbao.php?action=formhoso&mavattu=<?= urlencode($tb['mavattu'] ?? '') ?>&stt=<?= (int)$tb['stt'] ?>" target="_blank" style="color:#1565c0;text-decoration:none;" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'"><?= htmlspecialchars($tb['tenthietbi']) ?></a></td>
+                                <td><a href="/iso2/bangcanhbao.php?action=formhoso&mavattu=<?= urlencode($tb['mavattu'] ?? '') ?>&stt=<?= (int)$tb['stt'] ?>" target="_blank" style="color:#1565c0;text-decoration:none;" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">                                <?= htmlspecialchars($tb['tenthietbi']) ?></a>
+                                                                    <?php if ($canAddDevice && !$isLocked): ?>
+                                                                    <button type="button"
+                                                                            class="btn-copy-device"
+                                                                            data-ten="<?= htmlspecialchars((string)($tb['tenthietbi'] ?? '')) ?>"
+                                                                            data-kyhieu="<?= htmlspecialchars((string)($tb['tenviettat'] ?? '')) ?>"
+                                                                            data-mavattu="<?= htmlspecialchars((string)($tb['mavattu'] ?? '')) ?>"
+                                                                            data-hangsx="<?= htmlspecialchars((string)($tb['hangsx'] ?? '')) ?>"
+                                                                            data-loaitb="<?= htmlspecialchars((string)($tb['loaitb'] ?? '')) ?>"
+                                                                            data-bophansh="<?= htmlspecialchars((string)($tb['bophansh'] ?? '')) ?>"
+                                                                            data-chusohuu="<?= htmlspecialchars((string)($tb['chusohuu'] ?? '')) ?>"
+                                                                            onclick="copyDevice(this)"
+                                                                            title="Copy thiết bị này (tạo thiết bị mới với thông tin tương tự)"
+                                                                            style="border:none; background:none; cursor:pointer; color:#6c757d; padding:0 4px;">
+                                                                        <i class="fas fa-copy" aria-hidden="true"></i>
+                                                                    </button>
+                                                                    <?php endif; ?>
+                                                                </td>
                                 <td><?= htmlspecialchars($tb['tenviettat'] ?? '') ?></td>
                                 <td><?= htmlspecialchars($tb['somay'] ?? '') ?></td>
                                 <td><?= htmlspecialchars($tb['hangsx'] ?? '') ?></td>
@@ -1468,7 +1489,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                 <h3 style="margin:0; font-size:16px;">📎 Hồ sơ KDHC<?= KEHOACH_NAM ?>: <span id="filesModalTitle"></span></h3>
                 <button type="button" onclick="closeFilesModal()" style="border:none; background:none; font-size:22px; cursor:pointer;">×</button>
             </div>
-            <div id="filesUploadBox" style="margin-bottom:12px; <?= ($isLocked || $teamMode) ? 'display:none;' : '' ?>">
+            <div id="filesUploadBox" style="margin-bottom:12px; <?= !$canUploadFiles ? 'display:none;' : '' ?>">
                 <input type="file" id="filesInput" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,image/*,application/pdf">
                 <button type="button" onclick="uploadFiles()" style="padding:6px 14px; background:#28a745; color:#fff; border:none; border-radius:4px; cursor:pointer;">⬆ Tải lên</button>
                 <div style="font-size:12px; color:#666; margin-top:4px;">Ảnh (jpg, png, gif, webp) hoặc PDF, tối đa 20MB/file. Ảnh tự giảm cạnh dài tối đa 1920 px, không phóng to; JPEG/WebP nén chất lượng 85%, PNG/GIF giữ định dạng (GIF lưu ảnh tĩnh). PDF giữ nguyên.</div>
@@ -2127,8 +2148,28 @@ require_once __DIR__ . '/views/layouts/header.php';
         document.getElementById('addDevTen').focus();
     }
 
+    // Mở form thêm thiết bị với thông tin copy từ dòng được chọn; số máy để trống vì phải khác thiết bị gốc
+    function copyDevice(btn) {
+        const d = btn.dataset;
+        const setSelect = (id, val) => {
+            const sel = document.getElementById(id);
+            if (val && Array.from(sel.options).some(o => o.value === val)) sel.value = val;
+        };
+        document.getElementById('addDevTen').value = d.ten || '';
+        document.getElementById('addDevKyHieu').value = d.kyhieu || '';
+        document.getElementById('addDevSoMay').value = '';
+        document.getElementById('addDevMaVatTu').value = d.mavattu || '';
+        document.getElementById('addDevHangSx').value = d.hangsx || '';
+        document.getElementById('addDevChuSoHuu').value = d.chusohuu || '';
+        setSelect('addDevLoai', d.loaitb);
+        setSelect('addDevBoPhan', d.bophansh);
+        openAddDeviceModal();
+        document.getElementById('addDevSoMay').focus();
+    }
+
     function closeAddDeviceModal() {
         document.getElementById('addDeviceModal').style.display = 'none';
+        ['addDevTen', 'addDevKyHieu', 'addDevSoMay', 'addDevMaVatTu', 'addDevHangSx', 'addDevChuSoHuu'].forEach(id => { document.getElementById(id).value = ''; });
     }
 
     function submitAddDevice() {
