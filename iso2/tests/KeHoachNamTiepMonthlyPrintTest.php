@@ -11,14 +11,17 @@ final class MonthlyLegendTestPdf extends TCPDF
     public float $plannedLegendTextEnd = 0;
     public float $plannedLegendBoxX = 0;
     public array $formLinePositions = [];
+    public array $formLinePages = [];
     public bool $recordTableCells = false;
     public array $tableCells = [];
+    public array $legendCells = [];
 
     public function MultiCell($w, $h, $txt, $border = 0, $align = 'J', $fill = false, $ln = 1, $x = null, $y = null, $reseth = true, $stretch = 0, $ishtml = false, $autopadding = true, $maxh = 0, $valign = 'T', $fitcell = false)
     {
         if ($this->recordTableCells) {
             $page = $this->getPage();
-            $this->tableCells[] = compact('w', 'h', 'txt', 'align', 'fill', 'x', 'y', 'maxh', 'valign', 'page');
+            $color = $this->bgcolor;
+            $this->tableCells[] = compact('w', 'h', 'txt', 'align', 'fill', 'x', 'y', 'maxh', 'valign', 'page', 'color');
         }
         return parent::MultiCell($w, $h, $txt, $border, $align, $fill, $ln, $x, $y, $reseth, $stretch, $ishtml, $autopadding, $maxh, $valign, $fitcell);
     }
@@ -28,8 +31,12 @@ final class MonthlyLegendTestPdf extends TCPDF
         if ($txt === 'Bảo dưỡng theo kế hoạch') {
             $this->plannedLegendTextEnd = $this->GetX() + $this->getCellPaddings()['L'] + $this->GetStringWidth($txt);
         }
-        if ($txt === 'BM.18.01' || $txt === '01/09/2026') {
+        if (in_array($txt, ['BM.18.01', 'BM25.09', '01/09/2026', '(Ký, ghi rõ họ tên)'], true)) {
             $this->formLinePositions[$txt] = [$this->GetX(), $this->GetY()];
+            $this->formLinePages[$txt] = $this->getPage();
+        }
+        if (in_array($txt, ['Bảo dưỡng nhỏ:', 'Bảo dưỡng lớn:', 'TO', 'TP'], true)) {
+            $this->legendCells[$txt] = $this->bgcolor;
         }
         return parent::Cell($w, $h, $txt, $border, $ln, $align, $fill, $link, $stretch, $ignore_min_height, $calign, $valign);
     }
@@ -45,6 +52,57 @@ final class MonthlyLegendTestPdf extends TCPDF
 
 final class KeHoachNamTiepMonthlyPrintTest extends TestCase
 {
+    public function testOldPdfFormDetailsStayTogetherBelowSignature(): void
+    {
+        $controller = (new ReflectionClass(KeHoachBaoDuongNamTiepController::class))->newInstanceWithoutConstructor();
+        $footer = new ReflectionMethod(KeHoachBaoDuongNamTiepController::class, 'drawPdfFooter');
+        $footer->setAccessible(true);
+        foreach ([20, 160] as $startY) {
+            $pdf = new MonthlyLegendTestPdf('L', 'mm', 'A4', true, 'UTF-8', false);
+            $pdf->setPrintHeader(false);
+            $pdf->setPrintFooter(false);
+            $pdf->SetMargins(12, 15, 12);
+            $pdf->SetAutoPageBreak(true, 12);
+            $pdf->AddPage();
+            $pdf->SetY($startY);
+            $footer->invoke($controller, $pdf);
+            self::assertSame($startY === 20 ? 1 : 2, $pdf->getNumPages());
+            self::assertSame($pdf->getNumPages(), $pdf->formLinePages['BM25.09']);
+            self::assertSame($pdf->formLinePages['BM25.09'], $pdf->formLinePages['01/09/2026']);
+            self::assertGreaterThan($pdf->formLinePositions['(Ký, ghi rõ họ tên)'][1] + 5, $pdf->formLinePositions['BM25.09'][1]);
+            self::assertSame($pdf->formLinePositions['BM25.09'][0], $pdf->formLinePositions['01/09/2026'][0]);
+            self::assertGreaterThan($pdf->formLinePositions['BM25.09'][1], $pdf->formLinePositions['01/09/2026'][1]);
+            self::assertStringStartsWith('%PDF-', $pdf->Output('', 'S'));
+        }
+    }
+
+    public function testOldWordFormDetailsAppearInOrder(): void
+    {
+        $word = new \PhpOffice\PhpWord\PhpWord();
+        $section = $word->addSection();
+        $controller = (new ReflectionClass(KeHoachBaoDuongNamTiepController::class))->newInstanceWithoutConstructor();
+        $method = new ReflectionMethod(KeHoachBaoDuongNamTiepController::class, 'addOldWordFormDetails');
+        $method->setAccessible(true);
+        $method->invoke($controller, $section);
+        $path = tempnam(sys_get_temp_dir(), 'old-word-');
+        self::assertNotFalse($path);
+        try {
+            \PhpOffice\PhpWord\IOFactory::createWriter($word, 'Word2007')->save($path);
+            $zip = new ZipArchive();
+            self::assertTrue($zip->open($path));
+            $xml = $zip->getFromName('word/document.xml');
+            $zip->close();
+            self::assertIsString($xml);
+            $dom = new DOMDocument();
+            self::assertTrue($dom->loadXML($xml));
+            $xpath = new DOMXPath($dom);
+            $xpath->registerNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main');
+            self::assertSame(1, $xpath->query('//w:p[w:r/w:t="BM25.09"]/following-sibling::w:p[1][w:r/w:t="01/09/2026"]')->length);
+        } finally {
+            unlink($path);
+        }
+    }
+
     private function monthlyRows(array $groups): array
     {
         $controller = (new ReflectionClass(KeHoachBaoDuongNamTiepController::class))->newInstanceWithoutConstructor();
@@ -71,11 +129,11 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
     {
         $db = new PDO('sqlite::memory:');
         $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $db->exec("CREATE TABLE thietbi_iso (stt INTEGER, ngayktsd TEXT, mamay TEXT, mavt TEXT, madv TEXT, nhom_loai TEXT);
+        $db->exec("CREATE TABLE thietbi_iso (stt INTEGER, tenvt TEXT, ngayktsd TEXT, mamay TEXT, mavt TEXT, madv TEXT, nhom_loai TEXT);
             CREATE TABLE ke_hoach_bao_duong_dinh_ky_iso (id INTEGER, thietbi_id INTEGER, nam INTEGER, ten_thietbi TEXT, so_serial TEXT, qui_1 TEXT, qui_2 TEXT, qui_3 TEXT, qui_4 TEXT);
             INSERT INTO thietbi_iso VALUES
-                (1, '', 'A', '', 'KTKT', 'Bơm'), (2, '', 'B', '', 'KTKT', 'Bơm'),
-                (3, '', 'C', '', 'KTKT', ''), (4, '', 'D', '', 'KTKT', 'Bơm');
+                (1, 'A hiện tại', '', 'A', '', 'KTKT', 'Bơm'), (2, 'B hiện tại', '', 'B', '', 'KTKT', 'Bơm'),
+                (3, 'C hiện tại', '', 'C', '', 'KTKT', ''), (4, 'D hiện tại', '', 'D', '', 'KTKT', 'Bơm');
             INSERT INTO ke_hoach_bao_duong_dinh_ky_iso VALUES
                 (1, 1, 2027, 'A quý 3', '', '', '', 'TP', ''),
                 (2, 2, 2027, 'B quý 1', '', 'TO', '', '', ''),
@@ -101,10 +159,10 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
         self::assertSame($pdfRows, $wordRows);
         self::assertSame($pdfTeam, $wordTeam);
         self::assertSame('BƠM', $pdfRows[0]['name']);
-        self::assertSame('B quý 1', $pdfRows[1]['item']['ten']);
-        self::assertSame('A quý 3', $pdfRows[2]['item']['ten']);
+        self::assertSame('B hiện tại', $pdfRows[1]['item']['ten']);
+        self::assertSame('A hiện tại', $pdfRows[2]['item']['ten']);
         self::assertSame('KHÁC', $pdfRows[3]['name']);
-        self::assertSame('C khác', $pdfRows[4]['item']['ten']);
+        self::assertSame('C hiện tại', $pdfRows[4]['item']['ten']);
         self::assertSame('TO', $pdfRows[1]['item']['months'][1]);
         self::assertSame('TP', $pdfRows[2]['item']['months'][7]);
         self::assertNull($pdfRows[5]['item']);
@@ -114,9 +172,9 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
     {
         $db = new PDO('sqlite::memory:');
         $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $db->exec("CREATE TABLE thietbi_iso (stt INTEGER, ngayktsd TEXT, mamay TEXT, mavt TEXT, madv TEXT, nhom_loai TEXT);
+        $db->exec("CREATE TABLE thietbi_iso (stt INTEGER, tenvt TEXT, ngayktsd TEXT, mamay TEXT, mavt TEXT, madv TEXT, nhom_loai TEXT);
             CREATE TABLE ke_hoach_bao_duong_dinh_ky_iso (id INTEGER, thietbi_id INTEGER, nam INTEGER, ten_thietbi TEXT, so_serial TEXT, qui_1 TEXT, qui_2 TEXT, qui_3 TEXT, qui_4 TEXT);
-            INSERT INTO thietbi_iso VALUES (1, '', 'A', '', 'KTKT', 'Bơm'), (2, '', 'B', '', 'KTKT', 'Máy hàn'), (3, '', 'C', '', 'KTKT', '');
+            INSERT INTO thietbi_iso VALUES (1, 'Bơm hiện tại', '', 'A', '', 'KTKT', 'Bơm'), (2, 'Hàn hiện tại', '', 'B', '', 'KTKT', 'Máy hàn'), (3, 'Chưa nhóm hiện tại', '', 'C', '', 'KTKT', '');
             INSERT INTO ke_hoach_bao_duong_dinh_ky_iso VALUES
                 (1, 1, 2027, 'Bơm 1', '', 'TO', '', '', ''),
                 (2, 2, 2027, 'Hàn 1', '', 'TO', '', '', ''),
@@ -133,7 +191,9 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
         $previousGet = $_GET;
         try {
             $_GET = [];
-            self::assertSame(['BƠM', 'MÁY HÀN', 'KHÁC'], array_keys($groups->invoke($controller, '', 'PDF')));
+            $allGroups = $groups->invoke($controller, '', 'PDF');
+            self::assertSame(['BƠM', 'MÁY HÀN', 'KHÁC'], array_keys($allGroups));
+            self::assertSame('Bơm hiện tại', $allGroups['BƠM'][0]['ten']);
             $_GET = ['nhomloai' => 'bơm'];
             self::assertSame(['BƠM'], array_keys($groups->invoke($controller, '', 'PDF')));
             $_GET = ['nhomloai' => '__none__'];
@@ -236,9 +296,12 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
             self::assertStringContainsString('Phạm Hồng Khanh', $dom->textContent);
             self::assertStringContainsString('Máy & thiết bị', $dom->textContent);
             self::assertStringContainsString('MM-01', $dom->textContent);
-            foreach (['Thời gian bảo dưỡng', 'Bảo dưỡng theo kế hoạch', 'Tạm dừng bảo dưỡng', 'Bảo dưỡng đột xuất', 'BM.18.01', '01/09/2026'] as $label) {
+            foreach (['Thời gian bảo dưỡng', 'Bảo dưỡng theo kế hoạch', 'Tạm dừng bảo dưỡng', 'Bảo dưỡng đột xuất', 'Bảo dưỡng nhỏ:', 'Bảo dưỡng lớn:', 'BM.18.01', '01/09/2026'] as $label) {
                 self::assertStringContainsString($label, $dom->textContent);
             }
+            $legend = '//w:tbl[w:tr/w:tc//w:t="➢ Bảo dưỡng nhỏ:"]';
+            self::assertSame(1, $xpath->query($legend . '/w:tr/w:tc[w:tcPr/w:shd[@w:fill="FFFF00"] and .//w:t="TO"]')->length);
+            self::assertSame(1, $xpath->query($legend . '/w:tr/w:tc[w:tcPr/w:shd[@w:fill="FFC000"] and .//w:t="TP"]')->length);
             $table = '//w:tbl[w:tr[1]/w:tc[1]//w:t="TT"]';
             self::assertSame(11, $xpath->query($table . '/w:tr')->length);
             self::assertSame(1, $xpath->query($table . '/w:tr[3]/w:tc[w:tcPr/w:gridSpan[@w:val="17"] and .//w:t="BƠM & NÉN"]')->length);
@@ -255,7 +318,7 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
             self::assertSame('1256', $xpath->query($table . '/w:tr[4]/w:tc[6]/w:tcPr/w:tcW')->item(0)->getAttributeNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'w'));
             self::assertSame(12, $xpath->query($table . '/w:tr[2]/w:tc[position() > 6]')->length);
             self::assertSame(3, $xpath->query($table . '/w:tr[4]/w:tc[w:tcPr/w:shd[@w:fill="FFFF00"] and .//w:t="TO" and .//w:sz[@w:val="22"]]')->length);
-            self::assertSame(3, $xpath->query($table . '/w:tr[4]/w:tc[w:tcPr/w:shd[@w:fill="FFFF00"] and .//w:t="TP" and .//w:sz[@w:val="22"]]')->length);
+            self::assertSame(3, $xpath->query($table . '/w:tr[4]/w:tc[w:tcPr/w:shd[@w:fill="FFC000"] and .//w:t="TP" and .//w:sz[@w:val="22"]]')->length);
             self::assertSame('Thiết bị khác', $xpath->query($table . '/w:tr[6]/w:tc[2]//w:t')->item(0)->textContent);
             self::assertSame(4, $xpath->query('//v:imagedata')->length);
         } finally {
@@ -314,6 +377,12 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
         $tp = array_filter($pdf->tableCells, static fn(array $cell): bool => $cell['txt'] === 'TP' && $cell['fill']);
         self::assertCount(3, $to);
         self::assertCount(3, $tp);
+        foreach ($to as $cell) {
+            self::assertSame(['R' => 255, 'G' => 255, 'B' => 0], $cell['color']);
+        }
+        foreach ($tp as $cell) {
+            self::assertSame(['R' => 255, 'G' => 192, 'B' => 0], $cell['color']);
+        }
         self::assertCount(1, array_filter($pdf->tableCells, static fn(array $cell): bool => $cell['txt'] === 'MM-01'));
         self::assertCount(1, array_filter($pdf->tableCells, static fn(array $cell): bool => $cell['txt'] === 'Máy kiểm thử' && $cell['align'] === 'L'));
         $groupIndex = array_search('BƠM', array_column($pdf->tableCells, 'txt'), true);
@@ -331,6 +400,10 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
         $footer = new ReflectionMethod(KeHoachBaoDuongNamTiepController::class, 'drawMonthlyPdfLegendAndSignatures');
         $footer->setAccessible(true);
         $footer->invoke($controller, $pdf);
+        self::assertArrayHasKey('Bảo dưỡng nhỏ:', $pdf->legendCells);
+        self::assertArrayHasKey('Bảo dưỡng lớn:', $pdf->legendCells);
+        self::assertSame(['R' => 255, 'G' => 255, 'B' => 0], $pdf->legendCells['TO']);
+        self::assertSame(['R' => 255, 'G' => 192, 'B' => 0], $pdf->legendCells['TP']);
         self::assertGreaterThan($pdf->plannedLegendTextEnd + 1, $pdf->plannedLegendBoxX);
         self::assertArrayHasKey('BM.18.01', $pdf->formLinePositions);
         self::assertArrayHasKey('01/09/2026', $pdf->formLinePositions);

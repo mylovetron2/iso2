@@ -11,6 +11,7 @@ require_once __DIR__ . '/../models/TaiSanRecord.php';
 class TaiSanController
 {
     private const PAGE_SIZES = [20, 50, 100, 200];
+    private const EXPORT_LIMIT = 50000;
 
     private string $slug;
     private array $entity;
@@ -140,7 +141,7 @@ class TaiSanController
             $values = [];
             foreach ($this->entity['fields'] as $name => $field) {
                 $values[$name] = $field['default'] ?? null;
-                if (!empty($field['filter']) && isset($_GET[$name]) && ctype_digit((string)$_GET[$name])) {
+                if (!empty($field['filter']) && isset($field['lookup']) && isset($_GET[$name]) && ctype_digit((string)$_GET[$name])) {
                     $values[$name] = (int)$_GET[$name];
                 }
             }
@@ -227,6 +228,31 @@ class TaiSanController
             $_SESSION['success'] = 'Đã xóa ' . mb_strtolower($this->entity['title'], 'UTF-8');
         }
         $this->redirectToList();
+    }
+
+    /** Xuất Excel 36 cột toàn bộ kết quả khớp bộ lọc/tìm kiếm hiện tại (không phân trang). */
+    public function exportExcel(): void
+    {
+        if (empty($this->entity['export_excel'])) {
+            http_response_code(404);
+            exit;
+        }
+        require_once __DIR__ . '/../vendor/autoload.php';
+        require_once __DIR__ . '/../includes/tai_san_export.php';
+
+        $assets = $this->model->getList(trim((string)($_GET['search'] ?? '')), $this->activeFilters(), 0, self::EXPORT_LIMIT);
+        $depreciation = $this->model->latestDepreciation(array_column($assets, 'id'));
+        $book = taiSanExportSpreadsheet($assets, $depreciation);
+
+        // Bỏ nội dung đã đệm để file tải về không lẫn HTML
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="tai_san_' . date('Ymd_His') . '.xlsx"');
+        header('Cache-Control: max-age=0');
+        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save('php://output');
+        exit;
     }
 
     /** Trả về mã tài sản gợi ý (JSON) cho form tạo/sửa. */
@@ -384,6 +410,8 @@ class TaiSanController
             if (isset($field['lookup']) && ctype_digit($value)) {
                 $filters[$name] = (int)$value;
             } elseif ($field['type'] === 'select' && array_key_exists($value, $field['options'])) {
+                $filters[$name] = $value;
+            } elseif (isset($field['filter_options']) && in_array($value, $field['filter_options'], true)) {
                 $filters[$name] = $value;
             }
         }

@@ -16,11 +16,19 @@ $hasFilter = $search !== '' || $filters;
                 <p class="text-gray-600 mt-1"><?php echo htmlspecialchars($filterHeading); ?></p>
             <?php endif; ?>
         </div>
-        <?php if ($canCreate): ?>
-        <a href="<?php echo htmlspecialchars(taiSanUrl($slug, ['action' => 'create'] + $carried)); ?>" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded flex items-center">
-            <i class="fas fa-plus mr-2"></i>Thêm mới
-        </a>
-        <?php endif; ?>
+        <div class="flex gap-2">
+            <?php if (!empty($entity['export_excel'])): ?>
+            <a href="<?php echo htmlspecialchars(taiSanUrl($slug, ['action' => 'export_excel'] + $carried)); ?>" class="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2 rounded flex items-center"
+               title="Xuất toàn bộ kết quả theo bộ lọc hiện tại, 36 cột">
+                <i class="fas fa-file-excel mr-2"></i>In Excel
+            </a>
+            <?php endif; ?>
+            <?php if ($canCreate): ?>
+            <a href="<?php echo htmlspecialchars(taiSanUrl($slug, ['action' => 'create'] + $carried)); ?>" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded flex items-center">
+                <i class="fas fa-plus mr-2"></i>Thêm mới
+            </a>
+            <?php endif; ?>
+        </div>
     </div>
 
     <?php if (isset($_SESSION['success'])): ?>
@@ -70,7 +78,8 @@ $hasFilter = $search !== '' || $filters;
                             </option>
                         <?php endforeach; ?>
                     <?php else: ?>
-                        <?php foreach ($field['options'] as $value => $text): ?>
+                        <?php $selectOptions = isset($field['filter_options']) ? array_combine($field['filter_options'], $field['filter_options']) : $field['options']; ?>
+                        <?php foreach ($selectOptions as $value => $text): ?>
                             <option value="<?php echo htmlspecialchars((string)$value); ?>" <?php echo (($filters[$name] ?? '') === (string)$value) ? 'selected' : ''; ?>>
                                 <?php echo htmlspecialchars($text); ?>
                             </option>

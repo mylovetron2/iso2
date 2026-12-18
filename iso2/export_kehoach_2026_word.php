@@ -36,6 +36,7 @@ $search = $_GET['search'] ?? '';
 $loaitb = $_GET['loaitb'] ?? '';
 $bophansh = $_GET['bophansh'] ?? '';
 $kehoachFilter = $_GET['kehoach'] ?? '';
+$teamMode = !empty($_GET['doi']);
 
 $where = ['1=1'];
 $params = [];
@@ -178,7 +179,7 @@ header('Cache-Control: max-age=0');
                 <col style="width: 60px;"> <!-- Tháng <?= $i ?> -->
             <?php endfor; ?>
             <col style="width: 120px;"> <!-- Chủ sở hữu -->
-            <col style="width: 120px;"> <!-- Ngày KĐ gần nhất -->
+            <?php if (!$teamMode): ?><col style="width: 120px;"> <!-- Ngày KĐ gần nhất --><?php endif; ?>
         </colgroup>
         <thead>
             <tr>
@@ -190,7 +191,7 @@ header('Cache-Control: max-age=0');
                 <th rowspan="2">Nơi thực hiện</th>
                 <th colspan="12">Tháng</th>
                 <th rowspan="2">Chủ sở hữu</th>
-                <th rowspan="2">Ngày KĐ gần nhất</th>
+                <?php if (!$teamMode): ?><th rowspan="2">Ngày KĐ gần nhất</th><?php endif; ?>
             </tr>
             <tr>
                 <?php for ($i = 1; $i <= 12; $i++): ?>
@@ -316,7 +317,7 @@ header('Cache-Control: max-age=0');
                 }
                 ?>
                 <td><?= htmlspecialchars($chusohuuValue) ?></td>
-                <td><?= htmlspecialchars($latestInspectionDate) ?></td>
+                <?php if (!$teamMode): ?><td><?= htmlspecialchars($latestInspectionDate) ?></td><?php endif; ?>
             </tr>
             <?php endforeach; ?>
         </tbody>

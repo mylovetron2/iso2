@@ -40,6 +40,13 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $rows = $this->withQuarterMarks($rows);
         $pendingCount = count(array_filter($rows, static fn(array $row): bool => $row['pending']));
 
+        $isAdmin = $this->isAdmin();
+        $boPhanFilter = $isAdmin ? trim((string)($_GET['bophan'] ?? '')) : '';
+        $boPhanOptions = $isAdmin ? $this->collectBoPhan($rows) : [];
+        if ($boPhanFilter !== '') {
+            $rows = $this->filterByBoPhan($rows, $boPhanFilter);
+        }
+
         $nhomLoaiFilter = $showNhomLoai ? trim((string)($_GET['nhomloai'] ?? '')) : '';
         $nhomLoaiFilterOptions = $showNhomLoai ? $this->collectNhomLoai($rows) : [];
         if ($nhomLoaiFilter !== '') {
@@ -151,10 +158,58 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         return array_values(array_filter($rows, fn(array $row): bool => mb_strtoupper($this->rowNhomLoai($row), 'UTF-8') === $wanted));
     }
 
+    private function rowBoPhan(array $row): string
+    {
+        return trim((string)($row['plan']['device_madv'] ?? $row['ref']['device_madv'] ?? ''));
+    }
+
+    /**
+     * Danh sách bộ phận (madv thiết bị) đang có trong các dòng, kèm tên đơn vị.
+     *
+     * @return array<string, string> madv => nhãn hiển thị
+     */
+    private function collectBoPhan(array $rows): array
+    {
+        $codes = [];
+        foreach ($rows as $row) {
+            $code = $this->rowBoPhan($row);
+            if ($code !== '') {
+                $codes[$code] = true;
+            }
+        }
+        if ($codes === []) {
+            return [];
+        }
+        $names = [];
+        try {
+            foreach ($this->db->query('SELECT TRIM(madv) AS madv, TRIM(tendv) AS tendv FROM donvi_iso') as $unit) {
+                $names[(string)$unit['madv']] = (string)$unit['tendv'];
+            }
+        } catch (PDOException $e) {
+            error_log('Error loading donvi_iso: ' . $e->getMessage());
+        }
+        $options = [];
+        foreach (array_keys($codes) as $code) {
+            $name = $names[$code] ?? '';
+            $options[$code] = $name !== '' && $name !== $code ? $code . ' - ' . $name : $code;
+        }
+        ksort($options);
+        return $options;
+    }
+
+    private function filterByBoPhan(array $rows, string $madv): array
+    {
+        return array_values(array_filter($rows, fn(array $row): bool => $this->rowBoPhan($row) === $madv));
+    }
+
     protected function buildPrintGroups(string $search, string $format): array
     {
         try {
             $rows = $this->withQuarterMarks($this->buildRows($search));
+            $boPhanFilter = $this->isAdmin() ? trim((string)($_GET['bophan'] ?? '')) : '';
+            if ($boPhanFilter !== '') {
+                $rows = $this->filterByBoPhan($rows, $boPhanFilter);
+            }
             $nhomLoaiFilter = trim((string)($_GET['nhomloai'] ?? ''));
             if ($nhomLoaiFilter !== '' && $this->hasNhomLoai()) {
                 $rows = $this->filterByNhomLoai($rows, $nhomLoaiFilter);
@@ -177,7 +232,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             $time = strtotime((string)($source['ngayktsd'] ?? ''));
             $year = $time ? (int)date('Y', $time) : 0;
             $groups[$key][] = [
-                'ten' => (string)($source['ten_thietbi'] ?? ''),
+                'ten' => (string)($source['device_tenvt'] ?? $source['ten_thietbi'] ?? ''),
                 'mavt' => $showDeviceCode ? trim((string)($source['mavt'] ?? '')) : '',
                 'mamay' => trim((string)($source['mamay'] ?? '')),
                 'madv' => trim((string)($source['device_madv'] ?? '')),
@@ -382,6 +437,9 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
                 $y = $pdf->GetY();
                 foreach ($parts as $i => $text) {
                     $pdf->SetFont('dejavuserif', '', $i >= 6 ? 11 : 12);
+                    if ($i >= 6 && $values[$i] !== '') {
+                        $pdf->SetFillColor(255, strtoupper(trim($values[$i])) === 'TP' ? 192 : 255, 0);
+                    }
                     $pdf->MultiCell($widths[$i], $height, $text, 1, $i === 1 ? 'L' : 'C', $i >= 6 && $values[$i] !== '', 0, $x, $y, true, 0, false, true, $height, 'M');
                     $x += $widths[$i];
                 }
@@ -413,7 +471,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
 
     private function monthlyPrintData(string $format): array
     {
-        $groups = $this->buildPrintGroups(trim((string)($_GET['search'] ?? '')), $format . ' mẫu mới');
+        $groups = $this->buildPrintGroups(trim((string)($_GET['search'] ?? '')), $format . ' mẫu 2');
         try {
             $doiName = $this->monthlyPrintTeamName();
         } catch (Exception $e) {
@@ -455,7 +513,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         } catch (Exception $e) {
             error_log('Error in KeHoachBaoDuongNamTiepController::exportKeHoachWordMauMoi: ' . $e->getMessage());
             http_response_code(500);
-            exit('Không tạo được Word mẫu mới. Vui lòng kiểm tra PHP error log.');
+            exit('Không tạo được Word mẫu 2. Vui lòng kiểm tra PHP error log.');
         }
 
         while (ob_get_level() > 0) {
@@ -470,7 +528,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
 
     private function drawMonthlyPdfLegendAndSignatures(TCPDF $pdf): void
     {
-        $blockHeight = 48;
+        $blockHeight = 57;
         if ($pdf->GetY() + $blockHeight > $pdf->getPageHeight() - 10) {
             $pdf->AddPage();
         }
@@ -481,6 +539,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $leftBoxX = 170;
         $rightBoxX = 255;
         $secondRowY = $legendY + 9;
+        $thirdRowY = $secondRowY + 9;
 
         $pdf->SetLineWidth(0.25);
         $pdf->SetDrawColor(0, 0, 0);
@@ -495,6 +554,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             [$secondRowY, 105, 'Bảo dưỡng theo kế hoạch'],
             [$legendY, 196, 'Tạm dừng bảo dưỡng'],
             [$secondRowY, 196, 'Bảo dưỡng đột xuất'],
+            [$thirdRowY, 105, 'Bảo dưỡng nhỏ:'],
+            [$thirdRowY, 196, 'Bảo dưỡng lớn:'],
         ];
         foreach ($legendLabels as [$y, $x, $label]) {
             $pdf->SetFont('dejavusans', '', 12);
@@ -519,8 +580,15 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $pdf->Line($rightBoxX, $secondRowY, $rightBoxX + $boxWidth, $secondRowY + $boxHeight);
         $pdf->Line($rightBoxX, $secondRowY + $boxHeight, $rightBoxX + $boxWidth, $secondRowY);
 
-        $signY = $secondRowY + 13;
         $pdf->SetDrawColor(0, 0, 0);
+        foreach ([[$leftBoxX, 'TO', 255], [$rightBoxX, 'TP', 192]] as [$x, $mark, $green]) {
+            $pdf->SetFillColor(255, $green, 0);
+            $pdf->Rect($x, $thirdRowY, $boxWidth, $boxHeight, 'DF');
+            $pdf->SetXY($x, $thirdRowY);
+            $pdf->Cell($boxWidth, $boxHeight, $mark, 0, 0, 'C');
+        }
+
+        $signY = $thirdRowY + 13;
         $pdf->SetFont('dejavuserif', 'B', 12);
         $pdf->SetXY(191, $signY);
         $pdf->Cell(90, 6, 'LÃNH ĐẠO BỘ PHẬN QUẢN LÝ TBCD', 0, 2, 'C');
@@ -561,8 +629,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
      */
     private function drawPdfFooter(TCPDF $pdf): void
     {
-        $blockHeight = 52;
-        if ($pdf->GetY() + $blockHeight > $pdf->getPageHeight() - 12) {
+        $blockHeight = 55;
+        if ($pdf->GetY() + $blockHeight > $pdf->getPageHeight() - 23) {
             $pdf->AddPage();
         }
         $pdf->SetLineWidth(0.3);
@@ -620,6 +688,18 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $pdf->Cell(50, 5, 'Xưởng SCTB ĐVL', 0, 2, 'C');
         $pdf->SetFont('dejavuserif', '', 12);
         $pdf->Cell(50, 5, '(Ký, ghi rõ họ tên)', 0, 0, 'C');
+
+        $pdf->SetFont('dejavuserif', '', 10);
+        $pdf->SetXY(15, $pdf->getPageHeight() - 23);
+        $pdf->Cell(30, 5, 'BM25.09', 0, 2, 'L');
+        $pdf->Cell(30, 5, '01/09/2026', 0, 0, 'L');
+    }
+
+    private function addOldWordFormDetails(\PhpOffice\PhpWord\Element\Section $section): void
+    {
+        $left = ['alignment' => 'left', 'spaceAfter' => 0, 'spaceBefore' => 0];
+        $section->addText('BM25.09', ['size' => 10], $left);
+        $section->addText('01/09/2026', ['size' => 10], $left);
     }
 
     /**
@@ -751,6 +831,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $unit = $visa->addCell(3200);
         $unit->addText('Xưởng SCTB ĐVL', $bold + ['size' => 12], $center);
         $unit->addText('(Ký, ghi rõ họ tên)', ['size' => 12], $center);
+        $this->addOldWordFormDetails($section);
 
         $filename = 'Ke_hoach_bao_duong_' . $nam . '.docx';
         while (ob_get_level() > 0) {
@@ -1076,11 +1157,14 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             return [];
         }
         $stmt = $this->db->prepare(
-            "SELECT DISTINCT TRIM(nhom_loai) FROM thietbi_iso
+            "SELECT TRIM(ten_homay) AS nhom_loai FROM homay_iso
+             WHERE TRIM(donvi) = :donvi AND ten_homay IS NOT NULL AND TRIM(ten_homay) <> ''
+             UNION
+             SELECT TRIM(nhom_loai) FROM thietbi_iso
              WHERE TRIM(madv) = :madv AND nhom_loai IS NOT NULL AND TRIM(nhom_loai) <> ''
              ORDER BY 1"
         );
-        $stmt->execute([':madv' => $madv]);
+        $stmt->execute([':donvi' => $madv, ':madv' => $madv]);
         return $stmt->fetchAll(PDO::FETCH_COLUMN);
     }
 
@@ -1089,7 +1173,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $nhomLoai = $this->hasNhomLoai()
             ? ', (SELECT t.nhom_loai FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS nhom_loai'
             : '';
-        $sql = 'SELECT k.*, (SELECT t.ngayktsd FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS ngayktsd,
+        $sql = 'SELECT k.*, (SELECT t.tenvt FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS device_tenvt,
+                       (SELECT t.ngayktsd FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS ngayktsd,
                        (SELECT t.mamay FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS mamay,
                        (SELECT t.mavt FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS mavt,
                        (SELECT t.madv FROM thietbi_iso t WHERE t.stt = k.thietbi_id LIMIT 1) AS device_madv'
@@ -1098,9 +1183,11 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $params = [':nam' => $nam];
         $this->applyDonViFilter($sql, $params, 'k');
         if ($search !== '') {
-            $sql .= ' AND (k.ten_thietbi LIKE :search1 OR k.so_serial LIKE :search2)';
+            $sql .= ' AND (k.ten_thietbi LIKE :search1 OR k.so_serial LIKE :search2
+                          OR EXISTS (SELECT 1 FROM thietbi_iso t WHERE t.stt = k.thietbi_id AND t.tenvt LIKE :search3))';
             $params[':search1'] = '%' . $search . '%';
             $params[':search2'] = '%' . $search . '%';
+            $params[':search3'] = '%' . $search . '%';
         }
         $sql .= ' ORDER BY k.ten_thietbi ASC, k.so_serial ASC, k.id ASC';
         $stmt = $this->db->prepare($sql);

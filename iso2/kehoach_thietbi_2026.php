@@ -1181,7 +1181,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                style="padding: 8px 16px; background: #28a745; color: white; text-decoration: none; border-radius: 4px; margin-left: auto;">
                 📊 Xuất Excel
             </a>
-            <a href="export_kehoach_2026_word.php?<?= http_build_query(['nam' => $nam, 'search' => $search, 'loaitb' => $loaitb, 'bophansh' => $exportBophansh, 'kehoach' => $kehoachFilter, 'sort' => $sortOrder]) ?>" 
+            <a href="export_kehoach_2026_word.php?<?= http_build_query(['doi' => $teamMode ? 1 : 0, 'nam' => $nam, 'search' => $search, 'loaitb' => $loaitb, 'bophansh' => $exportBophansh, 'kehoach' => $kehoachFilter, 'sort' => $sortOrder]) ?>" 
                style="padding: 8px 16px; background: #007bff; color: white; text-decoration: none; border-radius: 4px;">
                 📝 Xuất Word
             </a>

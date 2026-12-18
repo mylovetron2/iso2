@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quan hệ bảng kế hoạch bảo dưỡng 2027</title>
+  <style>
+    :root {
+      --ink: #17212b; --muted: #596875; --line: #d5dee6;
+      --blue: #175b8c; --blue-soft: #edf6fc;
+      --green: #23734e; --green-soft: #edf8f1;
+      --amber: #91520b; --amber-soft: #fff6e9;
+      --grey-soft: #f1f3f5;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: #edf1f5; font: 14px/1.5 "Segoe UI", Arial, sans-serif; }
+    main { width: min(1400px, calc(100% - 32px)); margin: 24px auto; padding: 32px; background: #fff; box-shadow: 0 4px 20px rgba(23,33,43,.12); }
+    h1 { margin: 0 0 4px; color: var(--blue); font-size: 28px; }
+    h2 { margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 2px solid var(--blue); color: var(--blue); font-size: 20px; }
+    .muted { color: var(--muted); }
+    .notice { padding: 12px 14px; border-left: 4px solid var(--amber); background: var(--amber-soft); }
+    .notice ul { margin: 6px 0 0; padding-left: 20px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 12px 0; font-size: 13px; }
+    .tag { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 700; color: #fff; }
+    .tag.pk { background: var(--amber); } .tag.fk { background: var(--blue); } .tag.nn { background: var(--green); }
+    .diagram { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: #fafcfd; }
+    svg text { font-family: "Segoe UI", Arial, sans-serif; }
+    .box rect.bg { fill: #fff; stroke: var(--blue); stroke-width: 1.5; }
+    .box rect.hd { fill: var(--blue); }
+    .box.main rect.bg { stroke: #d9480f; stroke-width: 2.5; }
+    .box.main rect.hd { fill: #d9480f; }
+    .box.ext rect.bg { stroke: #7b8794; stroke-dasharray: 5 3; }
+    .box.ext rect.hd { fill: #7b8794; }
+    .box text.title { fill: #fff; font-size: 13px; font-weight: 700; }
+    .box text.col { fill: var(--ink); font-size: 12px; }
+    .box text.col.pk { font-weight: 700; fill: var(--amber); }
+    .box text.col.fk { fill: var(--blue); }
+    .box line.sep { stroke: var(--line); }
+    .rel { fill: none; stroke: #8aa3b5; stroke-width: 1.6; }
+    .rel.on { stroke: #d9480f; stroke-width: 2.6; }
+    .rel.dim { opacity: .15; }
+    .box.dim { opacity: .35; }
+    .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); gap: 16px; }
+    .card { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+    .card h3 { margin: 0; padding: 8px 12px; background: var(--blue-soft); color: var(--blue); font-size: 15px; }
+    .card h3 small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
+    .card.ext h3 { background: var(--grey-soft); color: #4a5560; }
+    .card.main h3 { background: var(--amber-soft); color: #b34000; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 4px 8px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: #f7f9fb; font-weight: 600; }
+    td.n { font-family: Consolas, monospace; white-space: nowrap; }
+    td.t { color: var(--muted); font-family: Consolas, monospace; white-space: nowrap; }
+    .rels th, .rels td, .acts th, .acts td { border: 1px solid var(--line); }
+    code { padding: 0 4px; background: var(--grey-soft); border-radius: 3px; font-family: Consolas, monospace; }
+    @media print { body { background: #fff; } main { box-shadow: none; width: 100%; margin: 0; padding: 0; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Quan hệ bảng kế hoạch bảo dưỡng 2027</h1>
+  <p class="muted">Trang <code>kehoachbaoduong2027.php</code> → <code>KeHoachBaoDuongNamTiepController</code> (kế thừa <code>KeHoachBaoDuongDinhKyController</code>) → view <code>ke_hoach_nam_tiep.php</code>. Dữ liệu chính nằm ở bảng <code>ke_hoach_bao_duong_dinh_ky_iso</code> (khung màu cam).</p>
+
+  <div class="notice">
+    <strong>Quy tắc nghiệp vụ</strong>
+    <ul>
+      <li><code>NAM_KE_HOACH = 2027</code> (đọc/ghi) và <code>NAM_THAM_KHAO = 2026</code> (chỉ đọc, làm tham khảo). Cả hai năm nằm chung bảng <code>ke_hoach_bao_duong_dinh_ky_iso</code>, phân biệt bằng cột <code>nam</code>; dòng 2027 mới được tạo từ dòng 2026 tương ứng (<code>resolvePlan</code>, <code>applyDefaults</code>).</li>
+      <li>Ghép dòng 2026 ↔ 2027 theo khóa <code>id:&lt;thietbi_id&gt;</code>, dự phòng <code>sn:&lt;ten_thietbi&gt;|&lt;so_serial&gt;</code> (<code>planKeys</code>). Các dòng cùng thiết bị (mỗi quý một dòng) được gộp thành một dòng hiển thị (<code>mergeByDevice</code>); dòng đã có <code>hososcbd_id</code>, <code>hososcbd_doi_id</code> hoặc có chi tiết trong <code>baoduong_dinhky_chitiet_iso</code> được bảo vệ, không gộp.</li>
+      <li><code>qui_1..qui_4</code> chứa ký hiệu kế hoạch từng quý (<code>TO</code>, <code>TP</code>…), rỗng = không lập kế hoạch. <code>ghi_chu</code> tối đa 255 ký tự; <code>donvi_lam_chinh</code>/<code>donvi_lam_phu</code> tối đa 50 ký tự (KTKT, ĐVLTH, CNM, RDNGA, XSCTBĐVL, TV).</li>
+      <li>Ngày thực hiện/người thực hiện của năm 2026 đọc từ hồ sơ liên kết theo <code>nguon_hoso</code>: <code>hososcbd_iso</code> (+ <code>ngthuchien_iso.hoten</code> qua <code>mahoso = hoso</code>) hoặc <code>hososcbd_doi_iso</code> (+ bản sửa chờ duyệt trong <code>hososcbd_pending_edits</code>, + <code>baoduong_dinhky_chitiet_iso</code>).</li>
+      <li>Quan hệ <code>thietbi_iso</code> ↔ <code>hososcbd_iso</code>: hồ sơ thuộc thiết bị khi <code>hososcbd_iso.mavt = thietbi_iso.mavt</code> và <code>hososcbd_iso.somay = thietbi_iso.somay</code> (cả hai không rỗng). Đây là quan hệ logic qua cặp cột, không phải khóa ngoại; khi nhập <code>hososcbd_id</code> cho kế hoạch, hệ thống chỉ chấp nhận hồ sơ khớp cặp này.</li>
+      <li>Phạm vi dữ liệu: người không phải admin chỉ thấy dòng có <code>thietbi_iso.madv</code> thuộc đơn vị của mình (<code>users.madv</code>; <code>TH/CNC/DVLTH</code> coi là một nhóm) — <code>applyDonViFilter</code>.</li>
+      <li>Xóa dòng 2027 chỉ dành cho tài khoản <code>admin</code> và bị chặn nếu <code>baoduong_dinhky_chitiet_iso.kehoach_id</code> đã có dữ liệu. Mọi thao tác ghi đều được ghi vào <code>activity_logs</code> (<code>logBaoDuongActivity</code>).</li>
+      <li><code>thietbi_iso.nhom_loai</code> và <code>baoduong_dinhky_chitiet_iso</code> có thể chưa tồn tại trên một số môi trường; code đã bắt lỗi và bỏ qua.</li>
+    </ul>
+  </div>
+
+  <h2>1. Sơ đồ quan hệ</h2>
+  <div class="legend">
+    <span><span class="tag pk">PK</span> khóa chính</span>
+    <span><span class="tag fk">FK</span> khóa ngoại (kể cả quan hệ logic do ứng dụng kiểm tra)</span>
+    <span><b>UQ</b> giá trị duy nhất</span>
+    <span><span class="tag nn">*</span> bắt buộc</span>
+    <span>Đường nối: <b>1</b> = bảng cha, <b>N</b> = bảng con</span>
+    <span>Khung cam = bảng kế hoạch chính; khung nét đứt = bảng tham chiếu ngoài</span>
+    <span class="muted">Rê chuột vào bảng để làm nổi bật quan hệ.</span>
+  </div>
+  <div class="diagram"><svg id="erd" xmlns="http://www.w3.org/2000/svg"></svg></div>
+
+  <h2>2. Danh sách quan hệ</h2>
+  <table class="rels" id="rel-table">
+    <thead><tr><th>Bảng con (N)</th><th>Cột khóa ngoại</th><th>Bảng cha (1)</th><th>Cột khóa chính / tham chiếu</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <h2>3. Chức năng (action) của <code>kehoachbaoduong2027.php</code></h2>
+  <table class="acts">
+    <thead><tr><th style="width:20%">Action</th><th style="width:20%">Method / quyền</th><th style="width:28%">Bảng đọc</th><th>Bảng ghi / hiệu ứng</th></tr></thead>
+    <tbody>
+      <tr><td><code>index</code></td><td>GET · <code>kehoachbaoduong.view</code></td><td>ke_hoach (2026 + 2027), thietbi_iso, donvi_iso, hososcbd_iso, hososcbd_doi_iso, ngthuchien_iso, baoduong_dinhky_chitiet_iso, hososcbd_pending_edits, users</td><td>Chỉ hiển thị; lọc theo tìm kiếm, trạng thái đã/chưa lập, bộ phận (admin), nhóm loại; tổng theo quý.</td></tr>
+      <tr><td><code>exportPdf</code>, <code>exportPdfMauMoi</code>, <code>exportWord</code>, <code>exportWordMauMoi</code></td><td>GET · <code>kehoachbaoduong.view</code></td><td>ke_hoach 2027, thietbi_iso, donvi_iso</td><td>Xuất PDF/Word theo đơn vị; mẫu mới trải quý thành tháng.</td></tr>
+      <tr><td><code>saveQuarter</code></td><td>POST · <code>kehoachbaoduong.edit</code></td><td>ke_hoach 2027/2026</td><td>UPDATE <code>qui_1..qui_4</code>; tạo dòng 2027 từ 2026 nếu chưa có.</td></tr>
+      <tr><td><code>saveDonVi</code></td><td>POST · <code>kehoachbaoduong.edit</code></td><td>ke_hoach</td><td>UPDATE <code>donvi_lam_chinh</code>, <code>donvi_lam_phu</code>.</td></tr>
+      <tr><td><code>saveGhiChu</code></td><td>POST · <code>kehoachbaoduong.edit</code></td><td>ke_hoach</td><td>UPDATE <code>ghi_chu</code>.</td></tr>
+      <tr><td><code>applyDefaults</code></td><td>POST · <code>kehoachbaoduong.edit</code></td><td>ke_hoach 2026 + 2027</td><td>INSERT hàng loạt dòng 2027 từ các quý đã hoàn tất của 2026 cho thiết bị chưa có dòng 2027.</td></tr>
+      <tr><td><code>addRow</code></td><td>POST · <code>kehoachbaoduong.create</code> hoặc <code>.edit</code></td><td>thietbi_iso, ke_hoach</td><td>Transaction: INSERT <code>thietbi_iso</code> (nếu thiết bị mới), UPDATE <code>ngayktsd</code>/<code>nhom_loai</code>/<code>mamay</code>, INSERT dòng 2027; từ chối nếu trùng tên + S/N.</td></tr>
+      <tr><td><code>getDevice</code>, <code>saveDevice</code></td><td>POST · <code>kehoachbaoduong.edit</code> / <code>thietbi.edit</code> / admin</td><td>thietbi_iso</td><td>UPDATE <code>thietbi_iso</code> (tenvt, somay, mamay…); kiểm tra trùng (mavt, model, somay).</td></tr>
+      <tr><td><code>deleteRow</code></td><td>POST · chỉ <code>admin</code></td><td>ke_hoach, baoduong_dinhky_chitiet_iso</td><td>Transaction: gộp dòng cùng thiết bị rồi DELETE dòng 2027; chặn nếu đã có chi tiết thực hiện. Không đụng đến thietbi_iso và dữ liệu 2026.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>4. Chi tiết các bảng</h2>
+  <div class="card-grid" id="cards"></div>
+</main>
+
+<script>
+(function () {
+  // Cột: [tên, kiểu, cờ, mô tả]; cờ: pk, nn, uq, fk:bảng.cột; d = hiển thị thêm trong sơ đồ
+  var T = [
+    { n: 'users', title: 'Người dùng', x: 20, y: 30, cols: [
+      ['stt', 'int', 'pk', 'ID người dùng'],
+      ['username', 'varchar', 'nn uq d', 'Tên đăng nhập; được lưu vào ke_hoach.created_by (quan hệ logic, không vẽ)'],
+      ['madv', 'varchar', 'fk:donvi_iso.madv', 'Mã đơn vị của người dùng – dùng lọc phạm vi dữ liệu']] },
+    { n: 'role_user', title: 'Người dùng – vai trò', x: 20, y: 170, cols: [
+      ['user_id', 'int', 'nn fk:users.stt', 'Người dùng'],
+      ['role_id', 'int', 'nn fk:roles.id', 'Vai trò']] },
+    { n: 'roles', title: 'Vai trò / quyền', x: 20, y: 290, cols: [
+      ['id', 'int', 'pk', 'ID vai trò'],
+      ['name', 'varchar', 'd', 'Tên vai trò'],
+      ['permissions', 'text', '', 'Chuỗi CSV quyền: kehoachbaoduong.view / create / edit / delete']] },
+
+    { n: 'thietbi_iso', title: 'Danh mục thiết bị', x: 380, y: 30, cols: [
+      ['stt', 'int', 'pk', 'ID thiết bị'],
+      ['mavt', 'varchar', 'd', 'Mã vật tư'],
+      ['tenvt', 'varchar', 'd', 'Tên thiết bị'],
+      ['somay', 'varchar', 'd', 'Số máy / S/N'],
+      ['model', 'varchar', 'd', 'Model (mavt + model + somay là duy nhất theo logic)'],
+      ['mamay', 'varchar', 'd', 'Mã máy'],
+      ['madv', 'varchar', 'fk:donvi_iso.madv', 'Đơn vị quản lý thiết bị'],
+      ['ngayktsd', 'date', 'd', 'Ngày/năm sản xuất, đưa vào sử dụng'],
+      ['nhom_loai', 'varchar(100)', 'd', 'Nhóm loại (tùy chọn, có thể chưa có trên DB)'],
+      ['ghi_chu', 'varchar(255)', 'd', 'Ghi chú của thiết bị'],
+      ['nguoi_quanly', 'varchar(150)', 'd', 'Người quản lý thiết bị']] },
+    { n: 'donvi_iso', title: 'Đơn vị', ext: 1, x: 380, y: 330, cols: [
+      ['madv', 'varchar', 'nn uq d', 'Mã đơn vị'],
+      ['tendv', 'varchar', 'd', 'Tên đơn vị – hiển thị bộ phận và tên đội trên bản in']] },
+
+    { n: 'ke_hoach_bao_duong_dinh_ky_iso', title: 'Kế hoạch bảo dưỡng định kỳ (2026 tham khảo / 2027 kế hoạch)', main: 1, x: 740, y: 30, cols: [
+      ['id', 'int AI', 'pk', 'ID dòng kế hoạch (plan_id)'],
+      ['thietbi_id', 'int', 'fk:thietbi_iso.stt', 'Thiết bị (NULL/0 = chưa khớp)'],
+      ['nam', 'int', 'nn d', '2026 = tham khảo, 2027 = kế hoạch'],
+      ['ten_thietbi', 'varchar(255)', 'nn d', 'Tên thiết bị (sao chép)'],
+      ['so_serial', 'varchar(100)', 'd', 'Số serial (sao chép)'],
+      ['nhomsc', 'varchar', '', 'Nhóm sửa chữa; dòng thêm tay để rỗng'],
+      ['qui_1', 'varchar', 'd', 'Ký hiệu kế hoạch quý 1 (TO/TP/rỗng)'],
+      ['qui_2', 'varchar', 'd', 'Ký hiệu kế hoạch quý 2'],
+      ['qui_3', 'varchar', 'd', 'Ký hiệu kế hoạch quý 3'],
+      ['qui_4', 'varchar', 'd', 'Ký hiệu kế hoạch quý 4'],
+      ['qui_1_hoantat … qui_4_hoantat', 'tinyint(1)', '', '1 = quý đã hoàn tất (dùng khi gộp dòng và làm dữ liệu tham khảo 2026)'],
+      ['donvi_lam_chinh', 'varchar(50)', 'd', 'Đơn vị làm chính'],
+      ['donvi_lam_phu', 'varchar(50)', 'd', 'Đơn vị làm phụ'],
+      ['ghi_chu', 'varchar(255)', '', 'Ghi chú'],
+      ['created_by', 'varchar', '', 'Username người tạo (mặc định system) – quan hệ logic với users.username'],
+      ['hososcbd_id', 'int', 'uq fk:hososcbd_iso.stt', 'Liên kết hồ sơ CNM/RDNGA'],
+      ['hososcbd_doi_id', 'int', 'uq fk:hososcbd_doi_iso.stt', 'Liên kết hồ sơ đội (đơn vị khác)'],
+      ['nguon_hoso', 'enum', 'd', 'hososcbd_iso | hososcbd_doi_iso – bảng hồ sơ được đọc ngày/người thực hiện']] },
+    { n: 'baoduong_dinhky_chitiet_iso', title: 'Chi tiết thực hiện bảo dưỡng', x: 740, y: 470, cols: [
+      ['id', 'bigint', 'pk', 'ID chi tiết'],
+      ['kehoach_id', 'int', 'nn fk:ke_hoach_bao_duong_dinh_ky_iso.id', 'Thuộc dòng kế hoạch (chặn xóa dòng nếu có chi tiết)'],
+      ['qui', 'tinyint', 'd', 'Quý thực hiện'],
+      ['nguoi_thuc_hien', 'varchar', 'd', 'Người thực hiện – nguồn dự phòng cho hồ sơ đội']] },
+    { n: 'activity_logs', title: 'Nhật ký thao tác', ext: 1, x: 740, y: 640, cols: [
+      ['id', 'int', 'pk', 'ID nhật ký'],
+      ['table_name', 'varchar', 'd', "Giá trị 'ke_hoach_bao_duong_dinh_ky_iso'"],
+      ['action', 'varchar', 'd', 'INSERT | UPDATE | DELETE'],
+      ['record_id', 'int', 'fk:ke_hoach_bao_duong_dinh_ky_iso.id', 'ID dòng kế hoạch (logic, kèm table_name)']] },
+
+    { n: 'hososcbd_iso', title: 'Hồ sơ sửa chữa/bảo dưỡng (CNM, RDNGA)',     ext: 1, x: 380, y: 450, cols: [
+      ['stt', 'int', 'pk', 'ID hồ sơ (không phải mã hoso)'],
+      ['hoso', 'varchar', 'uq d', 'Số hồ sơ nghiệp vụ'],
+          ['mavt', 'varchar', 'fk:thietbi_iso.mavt', 'Mã vật tư – cùng mavt + somay với thiết bị (updateHoSoId kiểm tra khớp)'],
+          ['somay', 'varchar', 'fk:thietbi_iso.somay', 'Số máy – cùng mavt + somay với thiết bị'],
+      ['ngayth', 'date', 'd', 'Ngày thực hiện'],
+      ['ngaykt', 'date', 'd', 'Ngày kết thúc'],
+      ['ttktafter', 'text', '', 'Tình trạng kỹ thuật sau'],
+      ['ghichufinal', 'text', '', 'Ghi chú cuối']] },
+    { n: 'ngthuchien_iso', title: 'Người thực hiện hồ sơ', ext: 1, x: 380, y: 670, cols: [
+      ['stt', 'int', 'pk', 'ID'],
+      ['mahoso', 'varchar', 'nn fk:hososcbd_iso.hoso', 'Mã hồ sơ (= hososcbd_iso.hoso)'],
+      ['hoten', 'varchar', 'd', 'Họ tên người thực hiện']] },
+    { n: 'hososcbd_doi_iso', title: 'Hồ sơ BDDK của đội (đơn vị khác)', ext: 1, x: 1100, y: 30, cols: [
+      ['stt', 'int', 'pk', 'ID hồ sơ đội'],
+      ['hoso', 'varchar', 'd', 'Số hồ sơ'],
+      ['ngayth', 'date', 'd', 'Ngày thực hiện'],
+      ['ngaykt', 'date', 'd', 'Ngày kết thúc'],
+      ['nguoi_thuc_hien_iso', 'varchar', 'd', 'Người thực hiện nhập tay'],
+      ['ttktafter', 'text', '', 'Tình trạng kỹ thuật sau'],
+      ['ghichufinal', 'text', '', 'Ghi chú cuối']] },
+    { n: 'hososcbd_pending_edits', title: 'Bản sửa hồ sơ chờ duyệt', ext: 1, x: 1100, y: 210, cols: [
+      ['id', 'int', 'pk', 'ID bản sửa'],
+      ['hososcbd_stt', 'int', 'nn fk:hososcbd_doi_iso.stt', 'Hồ sơ được sửa (record_type = hososcbd_doi_iso)'],
+      ['status', 'varchar', 'd', "Chỉ đọc bản 'pending' mới nhất"],
+      ['data_json', 'text', '', 'Dữ liệu chờ duyệt (JSON)']] }
+  ];
+
+  var W = 300, HD = 28, RH = 22, byName = {}, NS = 'http://www.w3.org/2000/svg';
+  T.forEach(function (t) {
+    byName[t.n] = t;
+    t.diag = t.cols.filter(function (c) { return /\b(pk|d)\b/.test(c[2]) || /fk:/.test(c[2]); });
+    t.h = HD + t.diag.length * RH + 6;
+    t.cols.forEach(function (c) {
+      var m = /fk:([a-z_]+)\.([a-z_]+)/.exec(c[2]);
+      c.fk = m ? { t: m[1], c: m[2] } : null;
+      c.pk = /\bpk\b/.test(c[2]);
+      c.uq = /\buq\b/.test(c[2]);
+      c.nn = /\bnn\b/.test(c[2]) || c.pk;
+    });
+  });
+
+  function el(tag, attrs, parent, text) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function rowY(t, col) {
+    return t.y + HD + t.diag.indexOf(col) * RH + RH / 2;
+  }
+
+  var svg = document.getElementById('erd');
+  var maxX = 0, maxY = 0;
+  T.forEach(function (t) { maxX = Math.max(maxX, t.x + W); maxY = Math.max(maxY, t.y + t.h); });
+  svg.setAttribute('viewBox', '0 0 ' + (maxX + 60) + ' ' + (maxY + 30));
+  svg.setAttribute('width', maxX + 60);
+  svg.setAttribute('height', maxY + 30);
+
+  var relLayer = el('g', {}, svg), boxLayer = el('g', {}, svg);
+  var rels = [], tbody = document.querySelector('#rel-table tbody');
+
+  T.forEach(function (child) {
+    child.cols.forEach(function (c) {
+      if (!c.fk) return;
+      var parent = byName[c.fk.t];
+      var pcol = parent.cols.filter(function (p) { return p[0] === c.fk.c; })[0];
+      var y1 = rowY(child, c), y2 = rowY(parent, pcol), x1, x2, d, lx1, lx2;
+      if (child === parent) {
+        x1 = x2 = child.x + W;
+        d = 'M' + x1 + ',' + y1 + ' C' + (x1 + 55) + ',' + y1 + ' ' + (x1 + 55) + ',' + y2 + ' ' + x2 + ',' + y2;
+        lx1 = x1 + 8; lx2 = x2 + 8;
+      } else if (child.x === parent.x) {
+        x1 = x2 = child.x + W;
+        d = 'M' + x1 + ',' + y1 + ' C' + (x1 + 60) + ',' + y1 + ' ' + (x2 + 60) + ',' + y2 + ' ' + x2 + ',' + y2;
+        lx1 = x1 + 8; lx2 = x2 + 8;
+      } else if (child.x < parent.x) {
+        x1 = child.x + W; x2 = parent.x;
+        d = 'M' + x1 + ',' + y1 + ' C' + (x1 + 50) + ',' + y1 + ' ' + (x2 - 50) + ',' + y2 + ' ' + x2 + ',' + y2;
+        lx1 = x1 + 8; lx2 = x2 - 8;
+      } else {
+        x1 = child.x; x2 = parent.x + W;
+        d = 'M' + x1 + ',' + y1 + ' C' + (x1 - 50) + ',' + y1 + ' ' + (x2 + 50) + ',' + y2 + ' ' + x2 + ',' + y2;
+        lx1 = x1 - 8; lx2 = x2 + 8;
+      }
+      var g = el('g', {}, relLayer);
+      el('path', { d: d, class: 'rel' }, g);
+      var anchor = function (lx, x) { return lx > x ? 'start' : 'end'; };
+      el('text', { x: lx1, y: y1 - 4, 'text-anchor': anchor(lx1, x1), 'font-size': 11, 'font-weight': 700, fill: '#d9480f' }, g, 'N');
+      el('text', { x: lx2, y: y2 - 4, 'text-anchor': anchor(lx2, x2), 'font-size': 11, 'font-weight': 700, fill: '#175b8c' }, g, '1');
+      rels.push({ from: child.n, to: parent.n, g: g });
+
+      var tr = document.createElement('tr');
+      [child.n, c[0], parent.n, pcol[0]].forEach(function (v) {
+        var td = document.createElement('td'); td.className = 'n'; td.textContent = v; tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+  });
+
+  var boxes = {};
+  function boxClass(t, dim) {
+    return 'box' + (t.ext ? ' ext' : '') + (t.main ? ' main' : '') + (dim ? ' dim' : '');
+  }
+  T.forEach(function (t) {
+    var g = el('g', { class: boxClass(t), transform: 'translate(' + t.x + ',' + t.y + ')' }, boxLayer);
+    boxes[t.n] = g;
+    el('rect', { class: 'bg', width: W, height: t.h, rx: 6 }, g);
+    el('rect', { class: 'hd', width: W, height: HD, rx: 6 }, g);
+    el('rect', { class: 'hd', y: HD - 8, width: W, height: 8 }, g);
+    el('text', { class: 'title', x: 10, y: 19, 'font-size': t.n.length > 30 ? 11.5 : 13 }, g, t.n);
+    t.diag.forEach(function (c, i) {
+      var y = HD + i * RH;
+      if (i) el('line', { class: 'sep', x1: 0, x2: W, y1: y, y2: y }, g);
+      var tag = c.pk ? 'PK' : (c.fk ? 'FK' : (c.uq ? 'UQ' : ''));
+      var cls = 'col' + (c.pk ? ' pk' : c.fk ? ' fk' : '');
+      el('text', { class: cls, x: 10, y: y + 15 }, g, (c.nn && !c.pk ? '* ' : '') + c[0]);
+      el('text', { class: 'col', x: W - 10, y: y + 15, 'text-anchor': 'end', fill: '#8a96a1' }, g, tag);
+    });
+    g.addEventListener('mouseenter', function () { highlight(t.n); });
+    g.addEventListener('mouseleave', function () { highlight(null); });
+  });
+
+  function highlight(name) {
+    var related = {};
+    rels.forEach(function (r) {
+      var on = name && (r.from === name || r.to === name);
+      var path = r.g.firstChild;
+      path.setAttribute('class', 'rel' + (on ? ' on' : (name ? ' dim' : '')));
+      if (on) { related[r.from] = related[r.to] = true; }
+    });
+    T.forEach(function (t) {
+      boxes[t.n].setAttribute('class', boxClass(t, name && t.n !== name && !related[t.n]));
+    });
+  }
+
+  // Thẻ chi tiết từng bảng
+  var cards = document.getElementById('cards');
+  T.forEach(function (t) {
+    var card = document.createElement('div');
+    card.className = 'card' + (t.ext ? ' ext' : '') + (t.main ? ' main' : '');
+    var h = document.createElement('h3');
+    h.textContent = t.n;
+    var s = document.createElement('small');
+    s.textContent = t.title + (t.ext ? ' (bảng tham chiếu)' : '');
+    h.appendChild(s);
+    card.appendChild(h);
+    var tb = document.createElement('table');
+    tb.innerHTML = '<thead><tr><th>Cột</th><th>Kiểu</th><th>Khóa</th><th>Mô tả</th></tr></thead>';
+    var body = document.createElement('tbody');
+    t.cols.forEach(function (c) {
+      var tr = document.createElement('tr');
+      var key = c.pk ? 'PK' : (c.uq ? 'UQ' : '');
+      if (c.fk) key += (key ? ', ' : '') + 'FK → ' + c.fk.t + '.' + c.fk.c;
+      var vals = [c[0] + (c.nn && !c.pk ? ' *' : ''), c[1], key, c[3]];
+      vals.forEach(function (v, i) {
+        var td = document.createElement('td');
+        td.className = i === 0 ? 'n' : (i === 1 ? 't' : '');
+        td.textContent = v;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+    tb.appendChild(body);
+    card.appendChild(tb);
+    cards.appendChild(card);
+  });
+})();
+</script>
+</body>
+</html>

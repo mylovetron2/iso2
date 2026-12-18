@@ -20,13 +20,13 @@ final class KeHoachNamTiepEditDeviceTest extends TestCase
         $this->db->exec("CREATE TABLE users (stt INTEGER, madv TEXT);
             CREATE TABLE homay_iso (ten_homay TEXT, donvi TEXT);
             CREATE TABLE thietbi_iso (stt INTEGER, mavt TEXT, tenvt TEXT, somay TEXT, model TEXT, homay TEXT, madv TEXT, ngayktsd TEXT, mamay TEXT);
-            CREATE TABLE ke_hoach_bao_duong_dinh_ky_iso (id INTEGER, thietbi_id INTEGER, ten_thietbi TEXT, so_serial TEXT);
+            CREATE TABLE ke_hoach_bao_duong_dinh_ky_iso (id INTEGER, thietbi_id INTEGER, nam INTEGER, ten_thietbi TEXT, so_serial TEXT);
             INSERT INTO users VALUES (1, 'TV');
             INSERT INTO homay_iso VALUES ('Trạm thử vỉa', 'TV'), ('Khác', 'KHI');
             INSERT INTO thietbi_iso VALUES (10, 'A', 'Tên cũ', 'S1', '', 'Cũ', 'TV', '2020-07-12', 'A-S1'),
                 (11, 'A', 'Khác', 'S2', '', '', 'TV', '2020-01-01', 'A-S2'),
                 (12, 'B', 'Ngoài đơn vị', 'S3', '', '', 'KHI', '2020-01-01', 'B-S3');
-            INSERT INTO ke_hoach_bao_duong_dinh_ky_iso VALUES (5, 10, 'Tên kế hoạch', 'S1')");
+            INSERT INTO ke_hoach_bao_duong_dinh_ky_iso VALUES (5, 10, 2027, 'Tên kế hoạch', 'S1')");
         $this->controller = (new ReflectionClass(KeHoachBaoDuongNamTiepController::class))->newInstanceWithoutConstructor();
         $parent = new ReflectionClass(KeHoachBaoDuongDinhKyController::class);
         foreach (['db' => $this->db, 'userIsAdmin' => false] as $name => $value) {
@@ -67,6 +67,23 @@ final class KeHoachNamTiepEditDeviceTest extends TestCase
         self::assertSame('2021-01-01', $result['ngayktsd']);
     }
 
+    public function testPlanRowsUseCurrentDeviceNameWithoutChangingSavedPlanName(): void
+    {
+        $plans = $this->callController('fetchPlans', 2027, '');
+        self::assertSame('Tên kế hoạch', $plans[0]['ten_thietbi']);
+        self::assertSame('Tên cũ', $plans[0]['device_tenvt']);
+
+        $device = $this->callController('findEditableDevice', 10);
+        $this->callController('updateDeviceDetails', $device, [
+            'tenvt' => 'Tên mới', 'somay' => 'S1', 'mamay' => 'A-S1', 'nam_sx' => '',
+        ]);
+
+        $plans = $this->callController('fetchPlans', 2027, 'Tên mới');
+        self::assertCount(1, $plans);
+        self::assertSame('Tên kế hoạch', $plans[0]['ten_thietbi']);
+        self::assertSame('Tên mới', $plans[0]['device_tenvt']);
+    }
+
     public function testBlankMachineCodeIsGeneratedFromMaterialCodeAndSerial(): void
     {
         $device = $this->callController('findEditableDevice', 10);
@@ -104,10 +121,21 @@ final class KeHoachNamTiepEditDeviceTest extends TestCase
         $device = $this->callController('findEditableDevice', 10);
         $result = $this->callController('updateDeviceDetails', $device, $base);
         self::assertSame('Vỏ trạm tời', $result['nhom_loai']);
-        self::assertSame(['Vỏ trạm tời'], $this->callController('loadNhomLoaiOptions'));
+        self::assertSame(['Trạm thử vỉa', 'Vỏ trạm tời'], $this->callController('loadNhomLoaiOptions'));
 
         $result = $this->callController('updateDeviceDetails', $result, ['nhom_loai' => '  '] + $base);
         self::assertSame('', (string)$result['nhom_loai']);
+    }
+
+    public function testNhomLoaiOptionsIncludeUnitCatalogAndExistingGroupsWithoutDuplicates(): void
+    {
+        $this->db->exec("ALTER TABLE thietbi_iso ADD COLUMN nhom_loai TEXT;
+            INSERT INTO homay_iso VALUES ('Đường ống, đầu nối', 'TV'), ('Riêng đơn vị khác', 'KHI');
+            UPDATE thietbi_iso SET nhom_loai = 'Đường ống, đầu nối' WHERE stt = 10;
+            UPDATE thietbi_iso SET nhom_loai = 'Nhóm cũ' WHERE stt = 11");
+        $options = $this->callController('loadNhomLoaiOptions', 'TV');
+        self::assertEqualsCanonicalizing(['Trạm thử vỉa', 'Đường ống, đầu nối', 'Nhóm cũ'], $options);
+        self::assertSame(['Khác', 'Riêng đơn vị khác'], $this->callController('loadNhomLoaiOptions', 'KHI'));
     }
 
     private function setNhomLoaiColumnCache(?bool $value): void

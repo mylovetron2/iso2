@@ -79,7 +79,8 @@ foreach ($rows as $row) {
     }
     for ($month = 1; $month <= 12; $month++) {
         $mark = (string)($item['months'][$month] ?? '');
-        $table->addCell($widths[6], $border + ($mark !== '' ? ['bgColor' => 'FFFF00'] : []))
+        $color = strtoupper(trim($mark)) === 'TP' ? 'FFC000' : 'FFFF00';
+        $table->addCell($widths[6], $border + ($mark !== '' ? ['bgColor' => $color] : []))
             ->addText($mark, ['size' => 11], $center);
     }
 }
@@ -125,6 +126,14 @@ foreach ([
     $legend->addCell(3345)->addText('➢ ' . $labelRight, [], $left);
     $legend->addCell(850)->addImage($legendBox($yellowRight, $downRight, $upRight), ['width' => 42.5, 'height' => 14.2]);
 }
+$legend->addRow(null, ['cantSplit' => true]);
+$legend->addCell(3855);
+$legend->addCell(1530);
+$legend->addCell(3685)->addText('➢ Bảo dưỡng nhỏ:', [], $left);
+$legend->addCell(850, $border + ['bgColor' => 'FFFF00'])->addText('TO', [], $center);
+$legend->addCell(620);
+$legend->addCell(3345)->addText('➢ Bảo dưỡng lớn:', [], $left);
+$legend->addCell(850, $border + ['bgColor' => 'FFC000'])->addText('TP', [], $center);
 
 $section->addTextBreak(1, ['size' => 6], $left);
 $signature = $section->addTable($tableStyle);

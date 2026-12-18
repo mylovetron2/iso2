@@ -55,6 +55,10 @@ try {
             $controller->inlineUpdate();
             break;
 
+        case 'export_excel':
+            $controller->exportExcel();
+            break;
+
         default:
             $controller->index();
             break;

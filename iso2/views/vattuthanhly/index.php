@@ -615,7 +615,7 @@ button.text-red-600:hover {
                             <?php echo htmlspecialchars($item['dvt_tiengviet'] ?? $item['dvt_tiengnga'] ?? '-'); ?>
                         </td>
                         <td class="px-4 py-2 border text-right font-semibold cell-qty">
-                            <?php echo number_format($item['soluong_conlai'] ?? 0, 0); ?>
+                            <?php echo preg_replace('/\.00$/', '', number_format((float)($item['soluong_conlai'] ?? 0), 2, '.', ',')); ?>
                         </td>
                         <td class="px-4 py-2 border text-right">
                             <?php echo $item['dongia'] ? number_format($item['dongia'], 0) : '-'; ?>
@@ -838,6 +838,10 @@ document.querySelectorAll('.master-row').forEach(row => {
     });
 });
 
+function formatVatTuQuantity(value) {
+    return Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/\.00$/, '');
+}
+
 function createDetailRow(masterRow, vattuStt, mavattu, tenkyhieu) {
     // Get available quantity from master row (SL còn lại)
     const qtyCell = masterRow.querySelector('.cell-qty');
@@ -858,7 +862,7 @@ function createDetailRow(masterRow, vattuStt, mavattu, tenkyhieu) {
                         <h5 class="font-semibold mb-3">Thêm chi tiết sử dụng mới</h5>
                         <div class="mb-3 p-3 bg-blue-50 border border-blue-200 rounded">
                             <span class="font-semibold text-blue-800">Số lượng còn lại: </span>
-                            <span id="availableQty_${vattuStt}" class="text-xl font-bold text-blue-600">${availableQty}</span>
+                            <span id="availableQty_${vattuStt}" class="text-xl font-bold text-blue-600">${formatVatTuQuantity(availableQty)}</span>
                         </div>
                         <form id="chiTietForm_${vattuStt}" class="grid grid-cols-2 gap-3">
                             <input type="hidden" name="vattu_stt" value="${vattuStt}">
@@ -878,7 +882,7 @@ function createDetailRow(masterRow, vattuStt, mavattu, tenkyhieu) {
                                 <input type="number" step="0.01" name="soluong" max="${availableQty}" 
                                        class="w-full border rounded px-3 py-2" required
                                        onchange="validateQuantity_${vattuStt}(this)" style="color: #000; font-weight: normal;">
-                                <small class="text-gray-500">Tối đa: ${availableQty}</small>
+                                <small class="text-gray-500">Tối đa: ${formatVatTuQuantity(availableQty)}</small>
                             </div>
                             
                             <div>
@@ -957,7 +961,7 @@ function createDetailRow(masterRow, vattuStt, mavattu, tenkyhieu) {
     
     // Create validation function for this form
     window[`validateQuantity_${vattuStt}`] = function(input) {
-        const maxQty = parseFloat(availableQty);
+        const maxQty = parseFloat(input.max);
         const value = parseFloat(input.value);
         if (value > maxQty) {
             alert(`Số lượng thanh lý không được vượt quá ${maxQty}`);
@@ -1002,38 +1006,7 @@ function createDetailRow(masterRow, vattuStt, mavattu, tenkyhieu) {
                 window[`hideAddForm_${vattuStt}`]();
                 loadDetail(vattuStt);
                 
-                // Cập nhật số lượng còn lại trên master row
-                if (data.soluong_conlai_moi !== undefined) {
-                    const masterRow = document.querySelector(`tr.master-row[data-vattu-stt="${vattuStt}"]`);
-                    const qtyCell = masterRow.querySelector('.cell-qty');
-                    if (qtyCell) {
-                        const formatted = Math.round(parseFloat(data.soluong_conlai_moi)).toLocaleString('en-US');
-                        qtyCell.innerHTML = `<span class="font-semibold">${formatted}</span>`;
-                    }
-                    
-                    // Cập nhật số lần thanh lý
-                    if (data.so_lan_sudung !== undefined) {
-                        const countCell = masterRow.querySelector('.cell-count');
-                        if (countCell) {
-                            const badgeClass = data.so_lan_sudung > 0 ? 'badge-success' : 'badge-warning';
-                            countCell.innerHTML = `<span class="badge ${badgeClass}">${data.so_lan_sudung} lần</span>`;
-                        }
-                    }
-                    
-                    // Cập nhật số lượng còn lại trong form
-                    const qtyDisplay = document.getElementById(`availableQty_${vattuStt}`);
-                    if (qtyDisplay) {
-                        qtyDisplay.textContent = Math.round(data.soluong_conlai_moi);
-                    }
-                    const qtyInput = document.querySelector(`#chiTietForm_${vattuStt} input[name="soluong"]`);
-                    if (qtyInput) {
-                        qtyInput.max = data.soluong_conlai_moi;
-                        const smallEl = qtyInput.parentElement.querySelector('small');
-                        if (smallEl) {
-                            smallEl.textContent = `Tối đa: ${Math.round(data.soluong_conlai_moi)}`;
-                        }
-                    }
-                }
+                applyMasterQtyUpdate(vattuStt, data);
             } else {
                 alert('Lỗi: ' + (data.error || 'Unknown error'));
             }
@@ -1092,7 +1065,7 @@ function renderDetailTable(vattuStt, items, soluongConLai) {
         <tr id="detailRow_${item.id}">
             <td class="px-3 py-2 border" style="color: #000; font-weight: normal;">${item.nguoisudung || '-'}</td>
             <td class="px-3 py-2 border text-center" style="color: #000; font-weight: normal;">${item.ngaysd_nhan ? new Date(item.ngaysd_nhan).toLocaleDateString('vi-VN') : '-'}</td>
-            <td class="px-3 py-2 border text-right font-semibold" style="color: #000;">${Math.round(parseFloat(item.soluong || 0))}</td>
+            <td class="px-3 py-2 border text-right font-semibold" style="color: #000;">${formatVatTuQuantity(item.soluong ?? 0)}</td>
             <td class="px-3 py-2 border" style="color: #000; font-weight: normal;">${bophanDisplay}</td>
             <td class="px-3 py-2 border" style="color: #000; font-weight: normal;">${item.mucdich_sudung || '-'}</td>
             <td class="px-3 py-2 border text-center">
@@ -1234,7 +1207,7 @@ function applyMasterQtyUpdate(vattuStt, data) {
     if (masterRow) {
         const qtyCell = masterRow.querySelector('.cell-qty');
         if (qtyCell) {
-            qtyCell.innerHTML = `<span class="font-semibold">${Math.round(conlai).toLocaleString('en-US')}</span>`;
+            qtyCell.textContent = formatVatTuQuantity(conlai);
         }
         if (data.so_lan_sudung !== undefined) {
             const countCell = masterRow.querySelector('.cell-count');
@@ -1247,14 +1220,14 @@ function applyMasterQtyUpdate(vattuStt, data) {
 
     const qtyDisplay = document.getElementById(`availableQty_${vattuStt}`);
     if (qtyDisplay) {
-        qtyDisplay.textContent = Math.round(conlai);
+        qtyDisplay.textContent = formatVatTuQuantity(conlai);
     }
     const qtyInput = document.querySelector(`#chiTietForm_${vattuStt} input[name="soluong"]`);
     if (qtyInput) {
         qtyInput.max = conlai;
         const smallEl = qtyInput.parentElement.querySelector('small');
         if (smallEl) {
-            smallEl.textContent = `Tối đa: ${Math.round(conlai)}`;
+            smallEl.textContent = `Tối đa: ${formatVatTuQuantity(conlai)}`;
         }
     }
 }

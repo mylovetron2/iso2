@@ -84,6 +84,22 @@ class TaiSanRecord extends BaseModel
         return (int)$this->query("SELECT COUNT(*) FROM $from WHERE $where", $params)->fetchColumn();
     }
 
+    /** Dòng khấu hao mới nhất (id lớn nhất) của từng tài sản: [tai_san_id => dòng]. */
+    public function latestDepreciation(array $assetIds): array
+    {
+        $result = [];
+        foreach (array_chunk(array_map('intval', $assetIds), 1000) as $chunk) {
+            $marks = implode(',', array_fill(0, count($chunk), '?'));
+            $sql = "SELECT k.* FROM khau_hao_tai_san_iso k
+                    INNER JOIN (SELECT tai_san_id, MAX(id) AS max_id FROM khau_hao_tai_san_iso WHERE tai_san_id IN ($marks) GROUP BY tai_san_id) m
+                        ON m.max_id = k.id";
+            foreach ($this->query($sql, $chunk)->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $result[(int)$row['tai_san_id']] = $row;
+            }
+        }
+        return $result;
+    }
+
     /**
      * Số liệu thống kê theo cấu hình 'stats' ([nhãn, biểu thức SQL tổng hợp, kiểu]) trên cùng tập lọc với danh sách.
      *

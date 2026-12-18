@@ -90,6 +90,19 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                     <option value="dalap" <?php echo $trangthai === 'dalap' ? 'selected' : ''; ?>>Đã chọn quý</option>
                 </select>
             </div>
+            <?php if ($isAdmin): ?>
+            <div>
+                <label class="block text-sm font-medium mb-1">Bộ phận:</label>
+                <select name="bophan" class="border rounded px-3 py-2" onchange="this.form.submit()">
+                    <option value="" <?php echo $boPhanFilter === '' ? 'selected' : ''; ?>>Tất cả</option>
+                    <?php foreach ($boPhanOptions as $code => $label): ?>
+                        <option value="<?php echo htmlspecialchars((string)$code, ENT_QUOTES, 'UTF-8'); ?>" <?php echo $boPhanFilter === (string)$code ? 'selected' : ''; ?>>
+                            <?php echo htmlspecialchars($label, ENT_QUOTES, 'UTF-8'); ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <?php endif; ?>
             <?php if ($showNhomLoai): ?>
             <div>
                 <label class="block text-sm font-medium mb-1">Nhóm loại:</label>
@@ -144,21 +157,21 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 <i class="fas fa-plus mr-1"></i> Thêm dòng
             </button>
         <?php endif; ?>
-        <a href="kehoachbaoduong2027.php?action=exportPdf&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>" target="_blank" rel="noopener"
+        <a href="kehoachbaoduong2027.php?action=exportPdf&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>&bophan=<?php echo urlencode($boPhanFilter); ?>" target="_blank" rel="noopener"
            class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm">
             <i class="fas fa-file-pdf mr-1"></i> In PDF
         </a>
-        <a href="kehoachbaoduong2027.php?action=exportPdfMauMoi&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>" target="_blank" rel="noopener"
+        <a href="kehoachbaoduong2027.php?action=exportPdfMauMoi&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>&bophan=<?php echo urlencode($boPhanFilter); ?>" target="_blank" rel="noopener"
            class="bg-red-700 hover:bg-red-800 text-white px-3 py-1 rounded text-sm">
-            <i class="fas fa-file-pdf mr-1"></i> In PDF mẫu mới
+            <i class="fas fa-file-pdf mr-1"></i> In PDF mẫu 2
         </a>
-        <a href="kehoachbaoduong2027.php?action=exportWord&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>"
+        <a href="kehoachbaoduong2027.php?action=exportWord&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>&bophan=<?php echo urlencode($boPhanFilter); ?>"
            class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1 rounded text-sm">
             <i class="fas fa-file-word mr-1"></i> In Word
         </a>
-        <a href="kehoachbaoduong2027.php?action=exportWordMauMoi&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>"
+        <a href="kehoachbaoduong2027.php?action=exportWordMauMoi&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>&bophan=<?php echo urlencode($boPhanFilter); ?>"
            class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1 rounded text-sm">
-            <i class="fas fa-file-word mr-1"></i> In Word mẫu mới
+            <i class="fas fa-file-word mr-1"></i> In Word mẫu 2
         </a>
         <?php if (!$canEdit): ?>
             <span class="text-red-600 font-semibold">Bạn chỉ có quyền xem.</span>
@@ -260,6 +273,10 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                     $ref = $row['ref'];
                     $plan = $row['plan'];
                     $source = $plan ?? $ref;
+                    $displayName = trim((string)($source['device_tenvt'] ?? ''));
+                    if ($displayName === '') {
+                        $displayName = (string)$source['ten_thietbi'];
+                    }
                     $deviceId = (int)($source['thietbi_id'] ?? 0);
                     $donViChinh = (string)($plan['donvi_lam_chinh'] ?? $ref['donvi_lam_chinh'] ?? '');
                     $donViPhu = (string)($plan['donvi_lam_phu'] ?? $ref['donvi_lam_phu'] ?? '');
@@ -291,7 +308,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                             </td>
                         <?php endif; ?>
                         <td class="name-cell px-2 py-1 text-sm font-medium text-gray-900">
-                            <?php echo htmlspecialchars((string)$source['ten_thietbi']); ?>
+                            <?php echo htmlspecialchars($displayName, ENT_QUOTES, 'UTF-8'); ?>
                             <?php if ($ref === null): ?>
                                 <span class="ml-1 text-xs text-gray-500">(không có trong KH <?php echo (int)$namThamKhao; ?>)</span>
                             <?php endif; ?>
@@ -350,7 +367,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
 <dialog id="edit-device-dialog" class="rounded-lg shadow-lg p-6 max-w-lg w-full">
     <form id="edit-device-form" class="space-y-3">
         <h2 class="text-lg font-semibold">Sửa thông tin thiết bị</h2>
-        <p class="text-sm text-gray-600">Chỉ sửa danh mục thiết bị; tên và S/N đã lưu trong kế hoạch không thay đổi. Thay đổi S/N có thể ảnh hưởng liên kết hồ sơ thiết bị.</p>
+        <p class="text-sm text-gray-600">Tên thiết bị cập nhật theo danh mục thiết bị; tên và S/N đã lưu trong kế hoạch được giữ nguyên. Thay đổi S/N có thể ảnh hưởng liên kết hồ sơ thiết bị.</p>
         <label class="block">Tên thiết bị
             <input id="edit-device-name" required maxlength="255" class="w-full border rounded px-2 py-1">
         </label>
@@ -591,6 +608,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 const device = data.device;
                 document.querySelectorAll('.plan-row').forEach(row => {
                     if (Number(row.dataset.deviceId) !== Number(device.stt)) { return; }
+                    row.querySelector('.name-cell').textContent = device.tenvt || '';
                     const nhomLoaiCell = row.querySelector('.device-nhomloai');
                     if (nhomLoaiCell) { nhomLoaiCell.textContent = device.nhom_loai || ''; }
                     row.querySelector('.device-mamay').textContent = device.mamay || '';
@@ -598,7 +616,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                     row.querySelector('.device-year').textContent = year > 1970 ? String(year) : '';
                 });
                 editDeviceDialog.close();
-                document.getElementById('add-row-status').textContent = 'Đã cập nhật thiết bị; tên và S/N trong kế hoạch không thay đổi.';
+                document.getElementById('add-row-status').textContent = 'Đã cập nhật tên thiết bị; tên và S/N lưu trong kế hoạch được giữ nguyên.';
             } catch (error) {
                 errorMessage.textContent = error.message;
             } finally {
@@ -680,7 +698,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                         document.getElementById('total-devices').textContent =
                             document.querySelectorAll('.plan-row').length.toLocaleString('en-US');
                         updateTotals();
-                    } else if (url.searchParams.get('search') || url.searchParams.get('trangthai') || url.searchParams.get('nhomloai')) {
+                    } else if (url.searchParams.get('search') || url.searchParams.get('trangthai') || url.searchParams.get('nhomloai') || url.searchParams.get('bophan')) {
                         status.textContent = 'Đã thêm dòng; dòng mới không thuộc kết quả lọc hiện tại.';
                     } else {
                         throw new Error('Không tìm thấy dòng vừa thêm');

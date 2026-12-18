@@ -163,6 +163,7 @@ if (!function_exists('taiSanEntities')) {
                 'search' => ['ma_tai_san', 'ten_tai_san', 'so_serial', 'nguoi_quan_ly'],
                 // Cột chỉ xem khi sửa nhanh trên dòng (vẫn sửa được ở form sửa đầy đủ)
                 'inline_readonly' => ['ma_tai_san', 'ten_tai_san', 'so_luong', 'so_bien_ban'],
+                'export_excel' => true,
                 // Thống kê theo bộ lọc/tìm kiếm hiện tại: [nhãn, biểu thức tổng hợp, kiểu hiển thị int|decimal]
                 'stats' => [
                     ['Số dòng', 'COUNT(*)'],
@@ -221,8 +222,8 @@ if (!function_exists('taiSanEntities')) {
                     'dvt_thoi_gian_bao_hanh' => ['label' => 'Đơn vị tính thời gian bảo hành', 'type' => 'select', 'options' => $dvtThoiGian],
                     'han_bao_hanh' => ['label' => 'Hạn bảo hành', 'type' => 'date'],
                     'dieu_kien_bao_hanh' => ['label' => 'Điều kiện bảo hành', 'type' => 'text', 'len' => 500],
-                    'ghi_chu' => ['label' => 'Ghi chú', 'type' => 'text', 'len' => 500],
-                    // Thông tin cấp phát (mỗi tài sản có tối đa một lần cấp phát hiện hành)
+                    'ghi_chu' => ['label' => 'Ghi chú', 'type' => 'text', 'len' => 500, 'filter' => true,
+                        'filter_options' => ['TAISAN', 'CCDC_WAITING', '091']],
                     'doi_tuong_su_dung' => ['label' => 'Đối tượng sử dụng', 'type' => 'select', 'filter' => true,
                         'options' => ['PHONG_BAN' => 'Phòng ban', 'NHAN_VIEN' => 'Nhân viên'],
                         'help' => 'Để trống nếu tài sản chưa cấp phát'],
