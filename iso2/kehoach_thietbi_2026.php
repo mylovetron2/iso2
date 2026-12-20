@@ -729,11 +729,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_plan'])) {
 
 // Lấy danh sách thiết bị
 $search = $_GET['search'] ?? '';
-$loaitb = $teamMode ? '' : ($_GET['loaitb'] ?? '');
+$loaitb = $_GET['loaitb'] ?? '';
 $bophansh = $teamScope !== null ? '' : ($_GET['bophansh'] ?? '');
 $hosoFilter = (!$teamMode && in_array($_GET['hoso'] ?? '', ['co', 'chua'], true)) ? $_GET['hoso'] : '';
 $kehoachFilter = $_GET['kehoach'] ?? ''; // 'all', 'co', 'chua'
-$sortOrder = $teamMode ? 'default' : ($_GET['sort'] ?? 'default'); // 'default', 'doith'
+$teamSortOptions = $teamMode ? ['default', 'quarter'] : ['default', 'doith', 'quarter', 'mavattu'];
+$sortOrder = in_array($_GET['sort'] ?? '', $teamSortOptions, true)
+    ? $_GET['sort']
+    : 'default';
 $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
 $limit = 50;
 $offset = ($page - 1) * $limit;
@@ -842,7 +845,26 @@ $totalPages = ceil($totalRecords / $limit);
 $limitClause = $showAll ? '' : "LIMIT $limit OFFSET $offset";
 
 // Xác định ORDER BY clause
-$orderByClause = ($sortOrder === 'doith') ? 'ORDER BY t.stt' : 'ORDER BY first_month ASC, t.loaitb, t.tenthietbi';
+if ($sortOrder === 'doith') {
+    $orderByClause = 'ORDER BY t.stt';
+} elseif ($sortOrder === 'quarter') {
+    $firstMonthExpression = 'MIN(CAST(k.thang_thuchien AS UNSIGNED))';
+    $orderByClause = "ORDER BY
+        CASE
+            WHEN $firstMonthExpression IS NULL THEN 5
+            WHEN $firstMonthExpression BETWEEN 1 AND 3 THEN 1
+            WHEN $firstMonthExpression BETWEEN 4 AND 6 THEN 2
+            WHEN $firstMonthExpression BETWEEN 7 AND 9 THEN 3
+            ELSE 4
+        END ASC,
+        $firstMonthExpression ASC,
+        t.loaitb ASC,
+        t.tenthietbi ASC";
+} elseif ($sortOrder === 'mavattu') {
+    $orderByClause = 'ORDER BY t.mavattu ASC, t.stt ASC';
+} else {
+    $orderByClause = 'ORDER BY first_month ASC, t.loaitb, t.tenthietbi';
+}
 
 $sql = "SELECT t.*, 
         GROUP_CONCAT(DISTINCT k.thang_thuchien ORDER BY k.thang_thuchien) as planned_months,
@@ -929,7 +951,27 @@ $pctOfTotal = $stats['total'] > 0 ? round($stats['inspected'] * 100 / $stats['to
 $pctOfPlanned = $stats['planned'] > 0 ? round($stats['planned_inspected'] * 100 / $stats['planned'], 1) : 0;
 // Lấy danh sách loại TB và bộ phận
 $loaiTBOptions = getLoaiThietBiOptions($db);
-$loaiTBList = $db->query("SELECT DISTINCT loaitb FROM thietbihckd_iso WHERE loaitb != '' ORDER BY loaitb")->fetchAll(PDO::FETCH_COLUMN);
+$loaiTBListParams = [];
+if ($teamScope !== null) {
+    $loaiTBScopePlaceholders = [];
+    foreach ($teamScope as $i => $value) {
+        $loaiTBScopePlaceholders[] = ':loai_tb_team_scope_' . $i;
+        $loaiTBListParams[':loai_tb_team_scope_' . $i] = $value;
+    }
+    $loaiTBListSql = "SELECT DISTINCT loaitb
+        FROM thietbihckd_iso
+        WHERE loaitb != ''
+          AND UPPER(TRIM(bophansh)) IN (" . implode(',', $loaiTBScopePlaceholders) . ")
+        ORDER BY loaitb";
+} else {
+    $loaiTBListSql = "SELECT DISTINCT loaitb
+        FROM thietbihckd_iso
+        WHERE loaitb != ''
+        ORDER BY loaitb";
+}
+$loaiTBListStmt = $db->prepare($loaiTBListSql);
+$loaiTBListStmt->execute($loaiTBListParams);
+$loaiTBList = $loaiTBListStmt->fetchAll(PDO::FETCH_COLUMN);
 $boPhanList = kehoachNormalizeBoPhanList($db->query("SELECT DISTINCT bophansh FROM thietbihckd_iso WHERE bophansh != '' ORDER BY bophansh")->fetchAll(PDO::FETCH_COLUMN));
 
 // Set title for header
@@ -1131,17 +1173,17 @@ require_once __DIR__ . '/views/layouts/header.php';
             </select>
             <input type="text" name="search" placeholder="Tìm kiếm thiết bị, số máy, chủ sở hữu..." value="<?= htmlspecialchars($search) ?>">
             
-            <?php if (!$teamMode): ?>
             <select name="loaitb" onchange="this.form.submit()">
                 <option value="">-- Tất cả loại TB --</option>
+                <?php if (!$teamMode): ?>
                 <option value="1-5" <?= $loaitb === '1-5' ? 'selected' : '' ?>>Loại 1, 2, 3, 4, 5</option>
+                <?php endif; ?>
                 <?php foreach ($loaiTBList as $loai): ?>
                     <option value="<?= htmlspecialchars($loai) ?>" <?= $loaitb === $loai ? 'selected' : '' ?>>
                         <?= htmlspecialchars(loaiThietBiLabel($loai, $loaiTBOptions)) ?>
                     </option>
                 <?php endforeach; ?>
             </select>
-            <?php endif; ?>
             
             <?php if ($teamScope === null): ?>
             <select name="bophansh" onchange="this.form.submit()">
@@ -1168,12 +1210,18 @@ require_once __DIR__ . '/views/layouts/header.php';
                 <option value="co" <?= $hosoFilter === 'co' ? 'selected' : '' ?>>Có hồ sơ (&gt;0)</option>
                 <option value="chua" <?= $hosoFilter === 'chua' ? 'selected' : '' ?>>Không có hồ sơ (0)</option>
             </select>
-            
+            <?php endif; ?>
+
             <select name="sort" onchange="this.form.submit()">
+                <?php if (!$teamMode): ?>
                 <option value="default" <?= $sortOrder === 'default' ? 'selected' : '' ?>>Sắp xếp: Mặc định</option>
                 <option value="doith" <?= $sortOrder === 'doith' ? 'selected' : '' ?>>Sắp xếp: Đội TH</option>
+                <option value="mavattu" <?= $sortOrder === 'mavattu' ? 'selected' : '' ?>>Sắp xếp: Mã vật tư (thứ tự khi import)</option>
+                <?php else: ?>
+                <option value="default" <?= $sortOrder === 'default' ? 'selected' : '' ?>>Mặc định</option>
+                <?php endif; ?>
+                <option value="quarter" <?= $sortOrder === 'quarter' ? 'selected' : '' ?>><?= $teamMode ? 'Quý tăng dần' : 'Sắp xếp: Thứ tự quý tăng dần' ?></option>
             </select>
-            <?php endif; ?>
             
             <button type="submit">Lọc</button>
             <a href="<?= $selfScript ?>?nam=<?= $nam ?>" style="padding: 8px 16px; background: #6c757d; color: white; text-decoration: none; border-radius: 4px;">Reset</a>

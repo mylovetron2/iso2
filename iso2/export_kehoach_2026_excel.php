@@ -49,6 +49,9 @@ $search = $_GET['search'] ?? '';
 $loaitb = $_GET['loaitb'] ?? '';
 $bophansh = $_GET['bophansh'] ?? '';
 $kehoachFilter = $_GET['kehoach'] ?? '';
+$sortOrder = in_array($_GET['sort'] ?? '', ['default', 'doith', 'quarter', 'mavattu'], true)
+    ? $_GET['sort']
+    : 'default';
 
 $where = ['1=1'];
 $params = [];
@@ -82,6 +85,27 @@ if ($bophansh === '__dvl_tonghop__') {
 
 $whereClause = implode(' AND ', $where);
 
+if ($sortOrder === 'doith') {
+    $orderByClause = 'ORDER BY t.stt';
+} elseif ($sortOrder === 'quarter') {
+    $firstMonthExpression = 'MIN(CAST(k.thang_thuchien AS UNSIGNED))';
+    $orderByClause = "ORDER BY
+        CASE
+            WHEN $firstMonthExpression IS NULL THEN 5
+            WHEN $firstMonthExpression BETWEEN 1 AND 3 THEN 1
+            WHEN $firstMonthExpression BETWEEN 4 AND 6 THEN 2
+            WHEN $firstMonthExpression BETWEEN 7 AND 9 THEN 3
+            ELSE 4
+        END ASC,
+        $firstMonthExpression ASC,
+        t.loaitb ASC,
+        t.tenthietbi ASC";
+} elseif ($sortOrder === 'mavattu') {
+    $orderByClause = 'ORDER BY t.mavattu ASC, t.stt ASC';
+} else {
+    $orderByClause = 'ORDER BY first_month ASC, t.loaitb, t.tenthietbi';
+}
+
 // Filter theo tình trạng kế hoạch
 $havingClause = '';
 if ($kehoachFilter === 'co_chua_th') {
@@ -104,7 +128,7 @@ $sql = "SELECT t.*,
         WHERE $whereClause
         GROUP BY t.stt
         $havingClause
-        ORDER BY first_month ASC, t.loaitb, t.tenthietbi";
+        $orderByClause";
 
 $stmt = $db->prepare($sql);
 $stmt->execute($params);

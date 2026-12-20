@@ -406,6 +406,14 @@ if (file_exists($dbSelectionFile)) {
                 </li>
                 <?php endif; ?>
 
+                <?php if (isLoggedIn() && (hasPermission('kehoachbaoduong.view') || hasPermission('kehoach_kiemdinh_doi.view'))): ?>
+                <li>
+                    <a href="<?php echo appUrl('canhbao_kehoach.php'); ?>" class="flex items-center px-3 py-2 rounded hover:bg-blue-600">
+                        <i class="fas fa-bell mr-2"></i> Nhắc lịch bảo dưỡng/ hiệu chuẩn/ Kiểm định
+                    </a>
+                </li>
+                <?php endif; ?>
+
                 <!-- 5. Quản lý Lô & Mỏ -->
                 <?php if (isLoggedIn() && (hasPermission('lo.view') || hasPermission('mo.view') || hasPermission('vitri.view'))): ?>
                 <li>

@@ -9,6 +9,7 @@ Trang này yêu cầu quyền `kehoachbaoduong.view`; nếu thiếu quyền, ứ
 
 ## Tính năng
 
+- Cảnh báo bảo dưỡng và hiệu chuẩn/kiểm định tại mục menu **Nhắc lịch bảo dưỡng/ hiệu chuẩn/ Kiểm định**; chạy migration `migrations/20261218_create_canh_bao_kehoach.sql` trước khi sử dụng.
 - ✅ Quản lý kế hoạch bảo dưỡng định kỳ theo năm và quý
 - ✅ Import dữ liệu từ file Excel với format chuẩn
 - ✅ Tải mẫu Excel để điền thông tin
@@ -17,6 +18,13 @@ Trang này yêu cầu quyền `kehoachbaoduong.view`; nếu thiếu quyền, ứ
 - ✅ Lọc theo năm
 - ✅ Thống kê số lượng thiết bị theo từng quý
 - ✅ Xóa toàn bộ kế hoạch theo năm
+
+### Nhắc lịch bảo dưỡng/ hiệu chuẩn/ Kiểm định
+
+- Người có quyền xem kế hoạch mở **Cài đặt số ngày theo bộ phận** trên trang nhắc lịch để sửa số ngày (0–65535) của bộ phận được gán cho tài khoản; quản trị viên được sửa tất cả bộ phận. Cài đặt dùng chung cho hai loại cảnh báo; mặc định là 30 ngày. Bộ phận thiết bị được xác định theo `thietbi_iso.madv` hoặc `thietbihckd_iso.bophansh`, ĐVLTH và DVLTH dùng chung cài đặt.
+- Mốc tính là ngày đầu quý bảo dưỡng hoặc ngày đầu tháng hiệu chuẩn/kiểm định, không phải ngày hạn thực tế. Lọc theo năm mặc định 2027 (để trống xem tất cả năm) và trạng thái quá hạn hoặc sắp đến; sắp đến bao gồm cả hôm nay. Danh sách chỉ gồm các kỳ đã đến thời điểm nhắc hoặc quá hạn chưa hoàn thành.
+- Bảo dưỡng hoàn thành theo cờ hoàn tất của từng quý. Hiệu chuẩn/kiểm định được coi là hoàn thành đợt khi có hồ sơ trong đúng tháng và năm kế hoạch; cả hai đợt được xét riêng.
+- Người dùng chỉ thấy loại cảnh báo tương ứng với quyền xem kế hoạch và trong phạm vi bộ phận được phép xem của từng trang. Thiết bị bảo dưỡng chưa liên kết danh mục chỉ xuất hiện với quản trị viên và dùng mặc định 30 ngày.
 
 ## Format dữ liệu Excel
 

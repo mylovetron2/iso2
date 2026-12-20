@@ -30,7 +30,7 @@
 <body class="bg-slate-100 p-4 md:p-6 w-full max-w-none">
 
 <h1 class="text-3xl font-bold mb-1">Kế hoạch kiểm định/hiệu chuẩn 2026 — Tài liệu chức năng</h1>
-<p class="text-gray-600 mb-6">Mô tả sơ đồ quan hệ và chức năng của <code>kehoach_thietbi_2026.php</code> → bảng <code>kehoach_kiemdinh_2026_iso</code>, <code>thietbihckd_iso</code>, <code>hosohckd_iso</code>.</p>
+<p class="text-gray-600 mb-6">Mô tả sơ đồ quan hệ và chức năng của <code>kehoach_thietbi_2026.php</code> → bảng <code>kehoach_kiemdinh_2026_iso</code>, <code>thietbihckd_iso</code>, <code>hosohckd_iso</code>, <code>loai_thietbi_iso</code>, <code>donvi_iso</code>, <code>users</code>, <code>activity_logs</code>.</p>
 
 <section>
   <h2 class="text-2xl font-semibold mb-2">1. Tổng quan</h2>
@@ -56,6 +56,7 @@
     thietbihckd_iso ||--o{ hosohckd_iso : "thietbi_stt = stt"
     thietbihckd_iso ||--o{ hosohckd_iso : "tenmay = mavattu (khi thietbi_stt NULL)"
     thietbihckd_iso ||--o{ UPLOAD_FILE : "tiền tố stt trong tên file"
+    loai_thietbi_iso ||--o{ thietbihckd_iso : "loaitb = id"
     users ||--o{ activity_logs : "ghi log thao tác"
     donvi_iso ||--o{ thietbihckd_iso : "madv ~ bophansh (danh sách bộ phận)"
     donvi_iso ||--o{ users : "madv (phạm vi trang Đội)"
@@ -70,6 +71,10 @@
       VARCHAR loaitb
       VARCHAR bophansh
       VARCHAR chusohuu
+    }
+    loai_thietbi_iso {
+      INT id PK
+      VARCHAR ten_loai
     }
     kehoach_kiemdinh_2026_iso {
       INT stt FK
@@ -179,6 +184,7 @@
     <tbody>
       <tr><td><code>thietbihckd.php</code></td><td>Danh sách thiết bị gốc (liên kết quay lại/Hủy).</td></tr>
       <tr><td><code>kehoach_thietbi_2026_thongke.php</code> (+ <code>_pdf</code>)</td><td>Thống kê kế hoạch/kết quả kiểm định.</td></tr>
+      <tr><td><code>import_kehoach_thuvia_2027.php</code></td><td>Import các dòng kế hoạch Thử vỉa từ ảnh: tạo loại theo nhóm, mã định danh riêng cho từng dòng và giữ tháng kế hoạch 2027 đã có. Ký hiệu/số máy để trống nếu ảnh trống; chạy lại xóa mã tự sinh cũ trong những ô này, giữ giá trị đã sửa. Dòng chưa có tháng chỉ vào danh mục; chạy thử trước khi ghi.</td></tr>
       <tr><td><code>export_kehoach_2026_excel.php</code>, <code>export_kehoach_2026_word.php</code></td><td>Xuất Excel/Word theo bộ lọc hiện tại.</td></tr>
       <tr><td><code>bangcanhbao.php?action=formhoso</code></td><td>Mở form hồ sơ từ tên thiết bị (<code>mavattu</code>, <code>stt</code>).</td></tr>
     </tbody>

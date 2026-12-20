@@ -64,6 +64,11 @@ class KeHoachBaoDuongDinhKyController
         return [$madv];
     }
 
+    public function getCanhBaoPhamVi(): ?array
+    {
+        return $this->isAdmin() ? null : $this->getMadvScope();
+    }
+
     /**
      * Thêm điều kiện lọc theo đơn vị của user (qua thietbi_iso.madv) vào câu SQL.
      */
@@ -200,7 +205,6 @@ class KeHoachBaoDuongDinhKyController
             $years = $this->getAvailableYears();
             $donviChinhOptions = $this->getAvailableDonViChinh($nam);
             $donviPhuOptions = $this->getAvailableDonViChinh($nam, 'donvi_lam_phu');
-            
             require_once __DIR__ . '/../views/kehoachbaoduongdinhky/index.php';
         } catch (Exception $e) {
             error_log("Error in KeHoachBaoDuongDinhKyController::index: " . $e->getMessage());
