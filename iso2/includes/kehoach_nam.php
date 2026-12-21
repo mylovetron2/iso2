@@ -5,6 +5,18 @@ const KEHOACH_NAM_MIN = 2000;
 const KEHOACH_NAM_MAX = 2100;
 const KEHOACH_MAX_PLAN_MONTHS = 2;
 
+function kehoachPrintMonths(array $months): array
+{
+    $result = [];
+    foreach ($months as $value) {
+        $month = (int)trim((string)$value);
+        if ($month >= 1 && $month <= 12) {
+            $result[$month] = true;
+        }
+    }
+    return $result;
+}
+
 // Danh sách bộ phận (thietbihckd_iso.bophansh, viết hoa) mà người dùng có madv này được lập kế hoạch.
 // TH, CNC và DVLTH (viết có dấu: ĐVLTH) đã gộp nên coi là một nhóm.
 function kehoachTeamScope(string $madv): array
@@ -34,6 +46,22 @@ function kehoachNormalizeBoPhanList(array $list): array
 function kehoachBoPhanMatchValues(string $value): array
 {
     return strtoupper(trim($value)) === 'ĐVLTH' || strtoupper(trim($value)) === 'DVLTH' ? ['ĐVLTH', 'DVLTH'] : [$value];
+}
+
+function kehoachPrintBoPhanLabel(string $value): string
+{
+    $value = trim($value);
+    switch (mb_strtoupper($value, 'UTF-8')) {
+        case 'TV': return 'Đội Thử vỉa';
+        case 'KTKT': return 'Đội Kiểm tra khai thác';
+        case 'KHI': return 'Đội Carota Khí';
+        case 'ĐVLTH':
+        case 'DVLTH':
+        case '__DVL_TONGHOP__': return 'Đội Địa vật lý Tổng hợp';
+        case '__XDT_XCK__': return 'XDT+XCK';
+        case '': return 'Kiểm Tra Khai Thác';
+        default: return $value;
+    }
 }
 
 function kehoachNormalizeYear($value): ?int

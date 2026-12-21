@@ -29,6 +29,8 @@ if (!hasPermission('kehoach_kiemdinh.export')) {
 require_once __DIR__ . '/config/database.php';
 $db = getDBConnection();
 require_once __DIR__ . '/includes/kehoach_nam.php';
+require_once __DIR__ . '/includes/loai_thietbi.php';
+require_once __DIR__ . '/config/constants.php';
 $nam = kehoachResolveYear($_GET['nam'] ?? null, kehoachPlanYears($db));
 
 // Lấy filters
@@ -129,6 +131,17 @@ $stmt = $db->prepare($sql);
 $stmt->execute($params);
 $allData = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+$loaiOptions = getLoaiThietBiOptions($db);
+$groups = [];
+foreach ($allData as $item) {
+    $groups[trim((string)($item['loaitb'] ?? ''))][] = $item;
+}
+
+$boPhanLabel = kehoachPrintBoPhanLabel($bophansh);
+
+// Độ rộng cột (%): STT, Tên, Ký hiệu, Số máy, Hãng SX, Nơi thực hiện, mỗi tháng, Chủ sở hữu
+$colWidths = ['stt' => 5, 'ten' => 14.6, 'ky' => 9.3, 'somay' => 10.9, 'hang' => 9.1, 'noi' => 6.8, 'thang' => 3.03, 'chu' => 7.9];
+
 // Set headers for Word document download
 header('Content-Type: application/vnd.ms-word');
 header('Content-Disposition: attachment; filename="Ke_Hoach_Kiem_Dinh_' . $nam . '_' . date('YmdHis') . '.doc"');
@@ -146,205 +159,160 @@ header('Cache-Control: max-age=0');
         </w:WordDocument>
     </xml>
     <style>
-        @page {
-            size: A4 landscape;
-            margin: 1cm 0.5cm 1cm 0.5cm;
-            mso-page-orientation: landscape;
-        }
         @page Section1 {
             size: 297mm 210mm;
+            margin: 1cm 1cm 1.5cm 1cm;
             mso-page-orientation: landscape;
+            mso-footer-margin: 0.3cm;
+            mso-footer: f1;
         }
         div.Section1 { page: Section1; }
-        body { 
-            font-family: 'Times New Roman', Times, serif; 
+        table#hrdftrtbl { margin: 0 0 0 15in; }
+        body {
+            font-family: 'Times New Roman', Times, serif;
             font-size: 12pt;
         }
-        table { 
-            border-collapse: collapse; 
-            width: 100%;
-            table-layout: fixed;
-        }
-        th, td { 
-            border: 1px solid black; 
-            padding: 3px; 
+        p { margin: 0; }
+        table.plain { border-collapse: collapse; width: 100%; table-layout: fixed; }
+        table.plain td { border: none; text-align: center; font-size: 12pt; }
+        table.main { border-collapse: collapse; width: 100%; table-layout: fixed; }
+        table.main th, table.main td {
+            border: 1px solid black;
+            padding: 4px 3px;
             text-align: center;
-            font-size: 12pt;
+            vertical-align: middle;
+            font-size: 11pt;
         }
-        th { background-color: #CCCCCC; font-weight: bold; }
-        .title { text-align: center; font-size: 13pt; font-weight: bold; margin-bottom: 15px; }
-        .highlight-green { background-color: #2196F3; }
-        .highlight-orange { background-color: #FF9800; }
+        table.main th { font-weight: bold; font-size: 12pt; }
+        table.main td.group { background-color: #D3D3D3; font-weight: bold; font-size: 12pt; }
+        table.main td.plan { background-color: #D3D3D3; }
     </style>
 </head>
 <body>
 <div class="Section1">
-    <div style="position: relative;">
-        <img src="logo.jpg" alt="Logo" style="position: absolute; left: 20px; top: 10px; height: 80px;">
-    </div>
-    <div class="title">
-        DANH MỤC THIẾT BỊ, MẪU CHUẨN/VẬT CHUẨN<br>
-        YÊU CẦU HIỆU CHUẨN/KIỂM ĐỊNH, KIỂM TRA<br>
-        <br><br><br>
-        Năm <?= $nam ?><br>
-        <br>
-        Xí Nghiệp Địa Vật Lý Giếng Khoan
-    </div>
-    
-    <table>
+    <table class="plain">
+        <tr>
+            <td style="width: 20%; text-align: center; vertical-align: top;">
+                <img src="<?= htmlspecialchars(BASE_URL . '/logo.jpg') ?>" alt="Logo" width="150">
+            </td>
+            <td style="width: 55%; vertical-align: top;">
+                <p style="font-size: 14pt; font-weight: bold;">KẾ HOẠCH HIỆU CHUẨN/ KIỂM ĐỊNH THIẾT BỊ;<br>
+                KIỂM TRA MẪU CHUẨN/ VẬT CHUẨN, THIẾT BỊ ĐO LƯỜNG CHUYÊN DỤNG</p>
+                <p style="font-size: 13pt; font-weight: bold;"><br>NĂM <?= (int)$nam ?></p>
+            </td>
+            <td style="width: 25%; vertical-align: top;">
+                <p style="font-weight: bold;"><br>Phê duyệt<br>Giám đốc XN Địa Vật Lý GK</p>
+                <p style="font-weight: bold;"><br><br><br>Phạm Hồng Khanh</p>
+            </td>
+        </tr>
+    </table>
+    <p style="font-weight: bold; margin: 10px 0 12px 60px;">Bộ phận: <?= htmlspecialchars($boPhanLabel) ?></p>
+
+    <table class="main">
         <colgroup>
-            <col style="width: 30px;">  <!-- STT -->
-            <col style="width: 200px;"> <!-- Tên thiết bị -->
-            <col style="width: 80px;">  <!-- Ký hiệu -->
-            <col style="width: 80px;">  <!-- Số máy -->
-            <col style="width: 100px;"> <!-- Hãng SX -->
-            <col style="width: 120px;"> <!-- Nơi thực hiện -->
+            <col width="<?= $colWidths['stt'] ?>%">
+            <col width="<?= $colWidths['ten'] ?>%">
+            <col width="<?= $colWidths['ky'] ?>%">
+            <col width="<?= $colWidths['somay'] ?>%">
+            <col width="<?= $colWidths['hang'] ?>%">
+            <col width="<?= $colWidths['noi'] ?>%">
             <?php for ($i = 1; $i <= 12; $i++): ?>
-                <col style="width: 60px;"> <!-- Tháng <?= $i ?> -->
+                <col width="<?= $colWidths['thang'] ?>%">
             <?php endfor; ?>
-            <col style="width: 120px;"> <!-- Chủ sở hữu -->
-            <?php if (!$teamMode): ?><col style="width: 120px;"> <!-- Ngày KĐ gần nhất --><?php endif; ?>
+            <col width="<?= $colWidths['chu'] ?>%">
         </colgroup>
         <thead>
             <tr>
-                <th rowspan="2">STT</th>
-                <th rowspan="2">Tên thiết bị, mẫu chuẩn/Vật chuẩn</th>
-                <th rowspan="2">Ký/Mã hiệu</th>
-                <th rowspan="2">Số máy</th>
-                <th rowspan="2">Nước/Hãng SX</th>
-                <th rowspan="2">Nơi thực hiện</th>
-                <th colspan="12">Tháng</th>
-                <th rowspan="2">Chủ sở hữu</th>
-                <?php if (!$teamMode): ?><th rowspan="2">Ngày KĐ gần nhất</th><?php endif; ?>
+                <th rowspan="2" width="<?= $colWidths['stt'] ?>%">STT</th>
+                <th rowspan="2" width="<?= $colWidths['ten'] ?>%">Tên thiết bị, mẫu<br>chuẩn/vật chuẩn</th>
+                <th rowspan="2" width="<?= $colWidths['ky'] ?>%">Ký<br>Mã hiệu</th>
+                <th rowspan="2" width="<?= $colWidths['somay'] ?>%">Số máy</th>
+                <th rowspan="2" width="<?= $colWidths['hang'] ?>%">Nước/<br>Hãng SX</th>
+                <th rowspan="2" width="<?= $colWidths['noi'] ?>%">Nơi<br>thực hiện</th>
+                <th colspan="12" width="<?= 12 * $colWidths['thang'] ?>%">THÁNG</th>
+                <th rowspan="2" width="<?= $colWidths['chu'] ?>%">Chủ sở<br>hữu</th>
             </tr>
             <tr>
                 <?php for ($i = 1; $i <= 12; $i++): ?>
-                    <th><?= $i ?></th>
+                    <th width="<?= $colWidths['thang'] ?>%"><?= $i ?></th>
                 <?php endfor; ?>
             </tr>
         </thead>
         <tbody>
-            <?php 
-            $displaySTT = 1;
-            foreach ($allData as $item): 
-                $selectedMonths = !empty($item['thang_thuchien']) ? explode(',', $item['thang_thuchien']) : [];
-                $selectedMonths2 = !empty($item['thang_dot2']) ? explode(',', $item['thang_dot2']) : [];
-                $inspectedMonths = !empty($item['inspected_months']) ? explode(',', $item['inspected_months']) : [];
-                $hasInspection = (int)($item['inspection_count'] ?? 0) > 0;
-                $latestInspectionDate = $hasInspection && !empty($item['latest_inspection_date'])
-                    ? date('d/m/Y', strtotime($item['latest_inspection_date']))
-                    : '-';
+            <?php
+            $groupIndex = 0;
+            $roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'];
+            foreach ($groups as $loai => $items):
+                $name = isset($loaiOptions[$loai]) ? (string)$loaiOptions[$loai] : ('Loại ' . $loai);
+                $prefix = ($roman[$groupIndex++] ?? (string)$groupIndex) . '. ';
+            ?>
+            <tr>
+                <td colspan="19" class="group" bgcolor="#D3D3D3"><?= htmlspecialchars($prefix . $name) ?></td>
+            </tr>
+            <?php
+                $displaySTT = 1;
+                foreach ($items as $item):
+                    $plannedMonths = kehoachPrintMonths(array_merge(
+                        !empty($item['thang_thuchien']) ? explode(',', $item['thang_thuchien']) : [],
+                        !empty($item['thang_dot2']) ? explode(',', $item['thang_dot2']) : []
+                    ));
             ?>
             <tr>
                 <td><?= $displaySTT++ ?></td>
-                <td style="text-align: left;"><?= htmlspecialchars($item['tenthietbi']) ?></td>
-                <td><?= htmlspecialchars($item['tenviettat'] ?? '') ?></td>
-                <td><?= htmlspecialchars($item['somay'] ?? '') ?></td>
-                <td><?= htmlspecialchars($item['hangsx'] ?? '') ?></td>
-                <td><?= htmlspecialchars(($item['donvi_thuchien'] ?? '') === 'Xí nghiệp CĐ' ? 'XNCĐ' : ($item['donvi_thuchien'] ?? '')) ?></td>
-                
-                <?php for ($month = 1; $month <= 12; $month++): 
-                    // Kiểm tra xem tháng này có được tô màu không
-                    // Logic: tháng kế hoạch là tháng cuối
-                    // VD: thangkh=10 thì tô 8,9,10; thangkh=2 thì tô 1,2; thangkh=1 thì chỉ tô 1
-                    $isGreen = false;
-                    $isOrange = false;
-                    
-                    // Kiểm tra đợt 1 (green)
-                    foreach ($selectedMonths as $selectedMonth) {
-                        $selectedMonth = (int)trim($selectedMonth);
-                        if ($selectedMonth >= 1 && $selectedMonth <= 12) {
-                            // Tháng kế hoạch là tháng cuối
-                            // Tính tháng bắt đầu: nếu tháng kế hoạch = 1 thì chỉ tô tháng 1
-                            // nếu tháng kế hoạch = 2 thì tô tháng 1,2
-                            // nếu tháng kế hoạch >= 3 thì tô 3 tháng liên tiếp
-                            if ($selectedMonth == 1) {
-                                $startMonth = 1;
-                                $endMonth = 1;
-                            } elseif ($selectedMonth == 2) {
-                                $startMonth = 1;
-                                $endMonth = 2;
-                            } else {
-                                $startMonth = $selectedMonth - 2;
-                                $endMonth = $selectedMonth;
-                            }
-                            
-                            // Kiểm tra nếu tháng hiện tại nằm trong khoảng
-                            if ($month >= $startMonth && $month <= $endMonth) {
-                                $isGreen = true;
-                                break;
-                            }
-                        }
-                    }
-                    
-                    // Kiểm tra đợt 2 (orange) - chỉ tô cam nếu chưa tô xanh
-                    if (!$isGreen) {
-                        foreach ($selectedMonths2 as $selectedMonth2) {
-                            $selectedMonth2 = (int)trim($selectedMonth2);
-                            if ($selectedMonth2 >= 1 && $selectedMonth2 <= 12) {
-                                // Tháng kế hoạch là tháng cuối
-                                if ($selectedMonth2 == 1) {
-                                    $startMonth = 1;
-                                    $endMonth = 1;
-                                } elseif ($selectedMonth2 == 2) {
-                                    $startMonth = 1;
-                                    $endMonth = 2;
-                                } else {
-                                    $startMonth = $selectedMonth2 - 2;
-                                    $endMonth = $selectedMonth2;
-                                }
-                                
-                                // Kiểm tra nếu tháng hiện tại nằm trong khoảng
-                                if ($month >= $startMonth && $month <= $endMonth) {
-                                    $isOrange = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    
-                    // Kiểm tra tháng đã kiểm định
-                    $isInspected = in_array((string)$month, $inspectedMonths);
-                    
-                    $highlightClass = '';
-                    $styleAttr = ' style="width: 60px; min-width: 60px;"';
-                    $cellContent = '&nbsp;';
-                    
-                    if ($isInspected) {
-                        // Ưu tiên hiển thị tháng đã kiểm định (xanh nhạt + dấu ✓)
-                        $styleAttr = ' style="width: 60px; min-width: 60px; background-color: #d4edda; color: #28a745; font-weight: bold; font-size: 14pt; border: 2px solid #28a745;"';
-                        $cellContent = '✓';
-                    } elseif ($isGreen) {
-                        $highlightClass = ' class="highlight-green"';
-                        $styleAttr = ' style="width: 60px; min-width: 60px; background-color: #2196F3;"';
-                    } elseif ($isOrange) {
-                        $highlightClass = ' class="highlight-orange"';
-                        $styleAttr = ' style="width: 60px; min-width: 60px; background-color: #FF9800;"';
-                    }
-                ?>
-                    <td<?= $styleAttr ?>><?= $cellContent ?></td>
+                <td><?= htmlspecialchars((string)($item['tenthietbi'] ?? '')) ?></td>
+                <td><?= htmlspecialchars((string)($item['tenviettat'] ?? '')) ?></td>
+                <td><?= htmlspecialchars((string)($item['somay'] ?? '')) ?></td>
+                <td><?= htmlspecialchars((string)($item['hangsx'] ?? '')) ?></td>
+                <td><?= htmlspecialchars((string)($item['donvi_thuchien'] ?? '')) ?></td>
+                <?php for ($month = 1; $month <= 12; $month++): ?>
+                    <?php if (isset($plannedMonths[$month])): ?>
+                        <td class="plan" bgcolor="#D3D3D3" width="<?= $colWidths['thang'] ?>%">&nbsp;</td>
+                    <?php else: ?>
+                        <td width="<?= $colWidths['thang'] ?>%">&nbsp;</td>
+                    <?php endif; ?>
                 <?php endfor; ?>
-                
-                <?php 
-                // Chuyển đổi chủ sở hữu
-                $chusohuuValue = $item['chusohuu'] ?? '';
-                if ($chusohuuValue === 'TH') {
-                    $chusohuuValue = 'Đội TH';
-                } elseif ($chusohuuValue === 'CNC') {
-                    $chusohuuValue = 'Đội CNM';
-                } elseif ($chusohuuValue === 'TV') {
-                    $chusohuuValue = 'Đội TV';
-                } elseif ($chusohuuValue === 'KTKT') {
-                    $chusohuuValue = 'Đội KTKT';
-                } elseif ($chusohuuValue === 'VT') {
-                    $chusohuuValue = 'Phòng VT';
-                }
-                ?>
-                <td><?= htmlspecialchars($chusohuuValue) ?></td>
-                <?php if (!$teamMode): ?><td><?= htmlspecialchars($latestInspectionDate) ?></td><?php endif; ?>
+                <td><?= htmlspecialchars((string)($item['chusohuu'] ?? '')) ?></td>
             </tr>
             <?php endforeach; ?>
+            <?php endforeach; ?>
+            <?php if (!$groups): ?>
+            <tr>
+                <td colspan="19">Không có thiết bị có kế hoạch phù hợp bộ lọc.</td>
+            </tr>
+            <?php endif; ?>
         </tbody>
+    </table>
+    <p style="font-size: 12pt; line-height: 12pt;">&nbsp;<br>&nbsp;</p>
+    <table class="plain">
+        <tr style="page-break-inside: avoid;">
+            <td style="width: 30%; text-align: left; vertical-align: top;">
+                <p>Ghi chú:</p>
+                <table style="border-collapse: collapse;">
+                    <tr>
+                        <td width="24" bgcolor="#D3D3D3" style="border: 1px solid black; text-align: center;">&nbsp;</td>
+                        <td style="border: none; text-align: left;">&nbsp;&nbsp; Kế hoạch</td>
+                    </tr>
+                    <tr>
+                        <td width="24" bgcolor="#D3D3D3" style="border: 1px solid black; text-align: center;">X</td>
+                        <td style="border: none; text-align: left;">&nbsp;&nbsp; Đã được thực hiện</td>
+                    </tr>
+                </table>
+            </td>
+            <td style="width: 35%; text-align: center; vertical-align: top;">
+                <p><b><i>Người lập kế hoạch</i></b><br>(Ký, ghi rõ họ tên)</p>
+            </td>
+            <td style="width: 35%; text-align: center; vertical-align: top;">
+                <p><i>Ngày&nbsp;&nbsp;&nbsp;&nbsp; tháng&nbsp;&nbsp;&nbsp;&nbsp; năm</i><br>
+                <b>Trưởng bộ phận sản xuất</b><br>(Ký, ghi rõ họ tên)</p>
+            </td>
+        </tr>
+    </table>
+    <table id="hrdftrtbl" border="0" cellspacing="0" cellpadding="0">
+        <tr><td>
+            <div style="mso-element:footer" id="f1">
+                <p style="font-size: 10pt;">BM.14.02<br>01/09/2026</p>
+            </div>
+        </td></tr>
     </table>
 </div>
 </body>

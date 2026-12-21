@@ -128,7 +128,7 @@
       <tr><td><code>loaitb</code></td><td>Lọc loại thiết bị; giá trị <code>1-5</code> = loại khác '6'.</td></tr>
       <tr><td><code>bophansh</code></td><td>Lọc bộ phận sử dụng; <code>__dvl_tonghop__</code> = CNC, TH, DVLTH.</td></tr>
       <tr><td><code>hoso=co</code></td><td>Chỉ thiết bị đã có file đính kèm (<code>stt</code> lấy từ thư mục <code>KDHC2026</code>).</td></tr>
-      <tr><td><code>kehoach</code></td><td><code>co</code> (đã lập kế hoạch), <code>chua</code> (chưa lập), <code>co_chua_th</code> (có kế hoạch, chưa có hồ sơ kiểm định) — dùng <code>HAVING</code>.</td></tr>
+      <tr><td><code>kehoach</code></td><td>Mặc định <code>co</code> (đã lập kế hoạch); chọn giá trị rỗng để xem tất cả, <code>chua</code> (chưa lập), <code>co_chua_th</code> (có kế hoạch, chưa có hồ sơ kiểm định) — dùng <code>HAVING</code>.</td></tr>
       <tr><td><code>sort=doith</code></td><td>Sắp xếp theo thứ tự <code>somay</code> cố định của Đội TH (trong PHP).</td></tr>
       <tr><td><code>page</code></td><td>Trang (50 dòng/trang).</td></tr>
     </tbody>
@@ -185,7 +185,7 @@
       <tr><td><code>thietbihckd.php</code></td><td>Danh sách thiết bị gốc (liên kết quay lại/Hủy).</td></tr>
       <tr><td><code>kehoach_thietbi_2026_thongke.php</code> (+ <code>_pdf</code>)</td><td>Thống kê kế hoạch/kết quả kiểm định.</td></tr>
       <tr><td><code>import_kehoach_thuvia_2027.php</code></td><td>Import các dòng kế hoạch Thử vỉa từ ảnh: tạo loại theo nhóm, mã định danh riêng cho từng dòng và giữ tháng kế hoạch 2027 đã có. Ký hiệu/số máy để trống nếu ảnh trống; chạy lại xóa mã tự sinh cũ trong những ô này, giữ giá trị đã sửa. Dòng chưa có tháng chỉ vào danh mục; chạy thử trước khi ghi.</td></tr>
-      <tr><td><code>export_kehoach_2026_excel.php</code>, <code>export_kehoach_2026_word.php</code></td><td>Xuất Excel/Word theo bộ lọc hiện tại.</td></tr>
+      <tr><td><code>export_kehoach_2026_excel.php</code>, <code>export_kehoach_2026_word.php</code>, <code>export_kehoach_2026_pdf.php</code></td><td>Xuất Excel/Word/PDF theo bộ lọc hiện tại; Word và PDF hiển thị tên đầy đủ các Đội TV, KTKT, KHI và ĐVLTH, chỉ tô các tháng kế hoạch được chọn ở cả hai đợt, cuối báo cáo có chú thích và phần ký. Chú thích X không làm thay đổi dữ liệu trong bảng.</td></tr>
       <tr><td><code>bangcanhbao.php?action=formhoso</code></td><td>Mở form hồ sơ từ tên thiết bị (<code>mavattu</code>, <code>stt</code>).</td></tr>
     </tbody>
   </table>

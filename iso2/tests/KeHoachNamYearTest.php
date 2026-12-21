@@ -7,6 +7,26 @@ use PHPUnit\Framework\TestCase;
 
 final class KeHoachNamYearTest extends TestCase
 {
+    public function testPrintBoPhanLabelExpandsTeamCodes(): void
+    {
+        $this->assertSame('Đội Thử vỉa', kehoachPrintBoPhanLabel('TV'));
+        $this->assertSame('Đội Kiểm tra khai thác', kehoachPrintBoPhanLabel('KTKT'));
+        $this->assertSame('Đội Carota Khí', kehoachPrintBoPhanLabel(' khi '));
+        $this->assertSame('Đội Địa vật lý Tổng hợp', kehoachPrintBoPhanLabel('ĐVLTH'));
+        $this->assertSame('Đội Địa vật lý Tổng hợp', kehoachPrintBoPhanLabel('DVLTH'));
+        $this->assertSame('Đội Địa vật lý Tổng hợp', kehoachPrintBoPhanLabel('__dvl_tonghop__'));
+        $this->assertSame('XDT+XCK', kehoachPrintBoPhanLabel('__xdt_xck__'));
+        $this->assertSame('CNM', kehoachPrintBoPhanLabel('CNM'));
+        $this->assertSame('Kiểm Tra Khai Thác', kehoachPrintBoPhanLabel(''));
+    }
+
+    public function testPrintMonthsMarksOnlyPlannedMonthsFromBothRounds(): void
+    {
+        $this->assertSame([6 => true, 12 => true], kehoachPrintMonths(['6', '12', '6']));
+        $this->assertSame([1 => true, 2 => true], kehoachPrintMonths(['1', '2', '', '0', '13']));
+        $this->assertSame([], kehoachPrintMonths([]));
+    }
+
     public function testPlannedDevicesKeepMonthsAndUnitAndInspectionFillsUnplannedDevices(): void
     {
         $plans = [

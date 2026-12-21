@@ -732,7 +732,7 @@ $search = $_GET['search'] ?? '';
 $loaitb = $_GET['loaitb'] ?? '';
 $bophansh = $teamScope !== null ? '' : ($_GET['bophansh'] ?? '');
 $hosoFilter = (!$teamMode && in_array($_GET['hoso'] ?? '', ['co', 'chua'], true)) ? $_GET['hoso'] : '';
-$kehoachFilter = $_GET['kehoach'] ?? ''; // 'all', 'co', 'chua'
+$kehoachFilter = $_GET['kehoach'] ?? 'co'; // '' = tất cả
 $teamSortOptions = $teamMode ? ['default', 'quarter'] : ['default', 'doith', 'quarter', 'mavattu'];
 $sortOrder = in_array($_GET['sort'] ?? '', $teamSortOptions, true)
     ? $_GET['sort']
@@ -1233,6 +1233,10 @@ require_once __DIR__ . '/views/layouts/header.php';
                style="padding: 8px 16px; background: #007bff; color: white; text-decoration: none; border-radius: 4px;">
                 📝 Xuất Word
             </a>
+            <button type="button" disabled title="Chức năng in PDF tạm thời không khả dụng"
+                    style="padding: 8px 16px; background: #6c757d; color: white; border: none; border-radius: 4px; opacity: 0.5; cursor: not-allowed;">
+                🖨️ In PDF
+            </button>
         </form>
         
         <!-- Chú thích màu sắc -->
@@ -1510,9 +1514,9 @@ require_once __DIR__ . '/views/layouts/header.php';
         <div style="margin-top: 20px; padding: 15px; text-align: center;">
             <div style="display: inline-flex; gap: 5px; align-items: center;">
                 <?php if ($page > 1): ?>
-                    <a href="?nam=<?= $nam ?>&page=1<?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?><?= $kehoachFilter ? '&kehoach='.urlencode($kehoachFilter) : '' ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
+                    <a href="?nam=<?= $nam ?>&page=1<?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?>&kehoach=<?= urlencode($kehoachFilter) ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
                        style="padding: 8px 12px; background: #007bff; color: white; text-decoration: none; border-radius: 4px;">« Đầu</a>
-                    <a href="?nam=<?= $nam ?>&page=<?= $page - 1 ?><?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?><?= $kehoachFilter ? '&kehoach='.urlencode($kehoachFilter) : '' ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
+                    <a href="?nam=<?= $nam ?>&page=<?= $page - 1 ?><?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?>&kehoach=<?= urlencode($kehoachFilter) ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
                        style="padding: 8px 12px; background: #007bff; color: white; text-decoration: none; border-radius: 4px;">‹ Trước</a>
                 <?php endif; ?>
                 
@@ -1521,9 +1525,9 @@ require_once __DIR__ . '/views/layouts/header.php';
                 </span>
                 
                 <?php if ($page < $totalPages): ?>
-                    <a href="?nam=<?= $nam ?>&page=<?= $page + 1 ?><?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?><?= $kehoachFilter ? '&kehoach='.urlencode($kehoachFilter) : '' ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
+                    <a href="?nam=<?= $nam ?>&page=<?= $page + 1 ?><?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?>&kehoach=<?= urlencode($kehoachFilter) ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
                        style="padding: 8px 12px; background: #007bff; color: white; text-decoration: none; border-radius: 4px;">Sau ›</a>
-                    <a href="?nam=<?= $nam ?>&page=<?= $totalPages ?><?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?><?= $kehoachFilter ? '&kehoach='.urlencode($kehoachFilter) : '' ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
+                    <a href="?nam=<?= $nam ?>&page=<?= $totalPages ?><?= $loaitb ? '&loaitb='.urlencode($loaitb) : '' ?><?= $bophansh ? '&bophansh='.urlencode($bophansh) : '' ?>&kehoach=<?= urlencode($kehoachFilter) ?><?= $hosoFilter ? '&hoso='.urlencode($hosoFilter) : '' ?><?= $sortOrder !== 'default' ? '&sort='.urlencode($sortOrder) : '' ?>"
                        style="padding: 8px 12px; background: #007bff; color: white; text-decoration: none; border-radius: 4px;">Cuối »</a>
                 <?php endif; ?>
             </div>
@@ -2249,7 +2253,7 @@ require_once __DIR__ . '/views/layouts/header.php';
             }))
             .then(data => {
                 if (data.success) {
-                    window.location.href = window.location.pathname + '?nam=' + PAGE_NAM + '&search=' + encodeURIComponent(data.somay);
+                    window.location.href = window.location.pathname + '?nam=' + PAGE_NAM + '&kehoach=&search=' + encodeURIComponent(data.somay);
                 } else {
                     errEl.textContent = data.message || 'Lỗi không xác định';
                     errEl.style.display = 'block';
