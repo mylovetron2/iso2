@@ -157,6 +157,24 @@ if (!function_exists('taiSanEntities')) {
         $dvtThoiGian = ['NGAY' => 'Ngày', 'THANG' => 'Tháng', 'NAM' => 'Năm'];
 
         $entities = [
+            'loai_thietbi_hckd' => [
+                'title' => 'Loại thiết bị HC/KĐ', 'icon' => 'fa-tags', 'perm' => 'hieuchuan',
+                'extra_view_permission' => 'kehoach_kiemdinh_doi.view',
+                'permission_overrides' => [
+                    'create' => 'loai_thietbi_hckd.create',
+                    'edit' => 'loai_thietbi_hckd.edit',
+                ],
+                'permission_group' => false, 'menu' => false,
+                'table' => 'loai_thietbi_iso', 'order' => 't.id ASC',
+                'search' => ['ten_loai', 'bophan.madv', 'bophan.tendv'],
+                'children' => [['thietbihckd_iso', 'loaitb', 'thiết bị HC/KĐ']],
+                'fields' => [
+                    'ten_loai' => ['label' => 'Tên loại thiết bị', 'type' => 'text', 'len' => 255, 'required' => true, 'list' => true],
+                    'bophan' => ['label' => 'Bộ phận', 'type' => 'lookup', 'list' => true,
+                        'lookup' => $donVi],
+                ],
+            ],
+
             'tai_san' => [
                 'title' => 'Danh sách tài sản', 'icon' => 'fa-boxes-stacked', 'perm' => 'taisan',
                 'table' => 'tai_san_iso', 'order' => 't.ma_tai_san ASC',
@@ -489,6 +507,9 @@ if (!function_exists('taiSanPermissionGroups')) {
     {
         $groups = [];
         foreach (taiSanEntities() as $entity) {
+            if (($entity['permission_group'] ?? true) === false) {
+                continue;
+            }
             if (isset($groups[$entity['perm']])) {
                 continue;
             }

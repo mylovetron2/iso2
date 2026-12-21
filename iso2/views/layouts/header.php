@@ -370,6 +370,13 @@ if (file_exists($dbSelectionFile)) {
                             </a>
                         </li>
                         <?php endif; ?>
+                        <?php if (hasPermission('hieuchuan.view') || hasPermission('kehoach_kiemdinh_doi.view')): ?>
+                        <li>
+                            <a href="<?php echo appUrl('taisan.php?e=loai_thietbi_hckd'); ?>" class="flex items-center px-3 py-2 rounded hover:bg-blue-500 bg-blue-800/80">
+                                <i class="fas fa-tags mr-2"></i> Quản lý loại thiết bị
+                            </a>
+                        </li>
+                        <?php endif; ?>
                         <li>
                             <a href="https://drive.google.com/file/d/1DceIHsTWn9ruYoPDDHG8AYPnEl1PDyJD/view?usp=drive_link" target="_blank" rel="noopener noreferrer" class="flex items-center px-3 py-2 rounded hover:bg-blue-500 bg-blue-800/80">
                                 <i class="fas fa-question-circle mr-2"></i> Hướng dẫn lập kế hoạch năm mới

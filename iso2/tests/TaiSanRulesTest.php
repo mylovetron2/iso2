@@ -32,6 +32,21 @@ final class TaiSanRulesTest extends TestCase
         self::assertSame('', taiSanSuggestCode($this->db, 99, 1));
     }
 
+    public function testInspectionEquipmentTypesUseExistingInspectionPermissions(): void
+    {
+        $entity = taiSanEntities()['loai_thietbi_hckd'];
+
+        self::assertSame('hieuchuan', $entity['perm']);
+        self::assertSame('kehoach_kiemdinh_doi.view', $entity['extra_view_permission']);
+        self::assertSame('loai_thietbi_hckd.create', $entity['permission_overrides']['create']);
+        self::assertSame('loai_thietbi_hckd.edit', $entity['permission_overrides']['edit']);
+        self::assertFalse($entity['menu']);
+        self::assertSame('loai_thietbi_iso', $entity['table']);
+        self::assertSame('lookup', $entity['fields']['bophan']['type']);
+        self::assertSame('donvi_iso', $entity['fields']['bophan']['lookup']['table']);
+        self::assertNotContains('hieuchuan', array_keys(taiSanPermissionGroups()));
+    }
+
     public function testAssetQuantityRulesDependOnManagementMode(): void
     {
         $validate = taiSanEntities()['tai_san']['validate'];

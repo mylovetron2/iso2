@@ -23,7 +23,10 @@ if (!isset($entities[$slug])) {
     exit;
 }
 
-if (!taiSanCan($entities[$slug]['perm'] . '.view')) {
+$entityCanView = taiSanCan($entities[$slug]['perm'] . '.view')
+    || (isset($entities[$slug]['extra_view_permission']) && hasPermission($entities[$slug]['extra_view_permission']));
+
+if (!$entityCanView) {
     http_response_code(403);
     die('Access Denied. You do not have permission to access this page.');
 }

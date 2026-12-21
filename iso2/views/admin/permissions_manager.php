@@ -116,6 +116,8 @@ $allPermissions = [
     'hieuchuan.create' => 'Tạo hồ sơ hiệu chuẩn',
     'hieuchuan.edit' => 'Sửa hồ sơ hiệu chuẩn',
     'hieuchuan.delete' => 'Xóa hồ sơ hiệu chuẩn',
+    'loai_thietbi_hckd.create' => 'Thêm loại thiết bị HC/KĐ',
+    'loai_thietbi_hckd.edit' => 'Sửa loại thiết bị HC/KĐ',
     
     'kehoach_kiemdinh.view' => 'Xem kế hoạch kiểm định',
     'kehoach_kiemdinh.edit' => 'Sửa kế hoạch kiểm định',
@@ -201,7 +203,7 @@ $permissionGroups = [
     'Quản lý Lô' => ['lo.view', 'lo.create', 'lo.edit', 'lo.delete'],
     'Quản lý Mỏ' => ['mo.view', 'mo.create', 'mo.edit', 'mo.delete'],
     'Quản lý Vị trí' => ['vitri.view', 'vitri.create', 'vitri.edit', 'vitri.delete'],
-    'Hiệu Chuẩn/Kiểm Định' => ['hieuchuan.view', 'hieuchuan.create', 'hieuchuan.edit', 'hieuchuan.delete'],
+    'Hiệu Chuẩn/Kiểm Định' => ['hieuchuan.view', 'hieuchuan.create', 'hieuchuan.edit', 'hieuchuan.delete', 'loai_thietbi_hckd.create', 'loai_thietbi_hckd.edit'],
     'Kế hoạch Kiểm Định' => ['kehoach_kiemdinh.view', 'kehoach_kiemdinh.edit', 'kehoach_kiemdinh.export', 'kehoach_kiemdinh_doi.view'],
     'Bảo dưỡng định kỳ' => ['kehoachbaoduong.view', 'kehoachbaoduong.create', 'kehoachbaoduong.edit', 'kehoachbaoduong.delete'],
     'KPI bảo dưỡng thiết bị' => ['kpi_baoduong.view', 'kpi_baoduong.import', 'kpi_baoduong.edit'],

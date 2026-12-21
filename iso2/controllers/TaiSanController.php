@@ -56,9 +56,9 @@ class TaiSanController
             }
         }
 
-        $canCreate = taiSanCan($entity['perm'] . '.create');
-        $canEdit = taiSanCan($entity['perm'] . '.edit');
-        $canDelete = taiSanCan($entity['perm'] . '.delete');
+        $canCreate = $this->canPerform('create');
+        $canEdit = $this->canPerform('edit');
+        $canDelete = $this->canPerform('delete');
         $carried = $this->carriedFilters();
         $listColumns = taiSanListColumns($entity);
 
@@ -83,7 +83,7 @@ class TaiSanController
         $id = (int)($_GET['id'] ?? 0);
         $item = $id ? $this->model->findById($id) : false;
         $token = (string)($_POST['csrf_token'] ?? '');
-        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !taiSanCan($this->entity['perm'] . '.edit')
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !$this->canPerform('edit')
             || $token === '' || !hash_equals((string)($_SESSION['csrf_token'] ?? ''), $token)) {
             http_response_code(403);
             echo json_encode(['ok' => false, 'errors' => ['Bạn không có quyền thực hiện thao tác này']]);
@@ -446,10 +446,19 @@ class TaiSanController
 
     private function requirePermission(string $action): void
     {
-        if (!taiSanCan($this->entity['perm'] . '.' . $action)) {
+        if (!$this->canPerform($action)) {
             $_SESSION['error'] = 'Bạn không có quyền thực hiện thao tác này';
             $this->redirectToList();
         }
+    }
+
+    private function canPerform(string $action): bool
+    {
+        $defaultPermission = $this->entity['perm'] . '.' . $action;
+        $overridePermission = $this->entity['permission_overrides'][$action] ?? null;
+
+        return taiSanCan($defaultPermission)
+            || ($overridePermission !== null && taiSanCan($overridePermission));
     }
 
     private function verifyCsrf(): void
