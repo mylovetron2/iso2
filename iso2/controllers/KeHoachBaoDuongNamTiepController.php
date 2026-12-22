@@ -25,6 +25,15 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $namThamKhao = self::NAM_THAM_KHAO;
         $search = trim((string)($_GET['search'] ?? ''));
         $trangthai = (string)($_GET['trangthai'] ?? '');
+        $isDvlthTeam = in_array(strtoupper($this->getUserMadv()), ['TH', 'CNC', 'DVLTH'], true);
+        $sapxep = trim((string)($_GET['sapxep'] ?? ($isDvlthTeam ? 'import_temp' : '')));
+        $allowedSorts = ['', 'qui_tangdan'];
+        if ($isDvlthTeam) {
+            $allowedSorts[] = 'import_temp';
+        }
+        if (!in_array($sapxep, $allowedSorts, true)) {
+            $sapxep = '';
+        }
         $csrfToken = $_SESSION['kehoach_hoso_csrf'];
 
         try {
@@ -38,6 +47,26 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
 
         $rows = $this->withQuarterMarks($rows);
+        $sortWarning = null;
+        if ($isDvlthTeam) {
+            try {
+                $tempRows = $this->loadBddkTempRows();
+            } catch (PDOException $e) {
+                error_log('Error loading import_temp_bddk sort order: ' . $e->getMessage());
+                $sortWarning = 'Không đọc được dữ liệu STT từ bảng tạm.';
+                $tempRows = null;
+            }
+            if ($sortWarning === null) {
+                if ($tempRows === null) {
+                    $sortWarning = 'Chưa có bảng import_temp_bddk. Hãy chạy migration tạo bảng tạm trước.';
+                } elseif ($tempRows === []) {
+                    $sortWarning = 'Bảng import_temp_bddk chưa có số S/N để đối chiếu STT.';
+                } else {
+                    $rows = $this->sortRowsByTempOrder($rows, $tempRows, $sapxep === 'import_temp');
+                }
+            }
+        }
+
         $pendingCount = count(array_filter($rows, static fn(array $row): bool => $row['pending']));
 
         $isAdmin = $this->isAdmin();
@@ -58,6 +87,10 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
                 $hasPlan = in_array(true, $row['quarters'], true);
                 return $trangthai === 'dalap' ? $hasPlan : !$hasPlan;
             }));
+        }
+
+        if ($sapxep === 'qui_tangdan') {
+            $rows = $this->sortRowsByQuarter($rows);
         }
 
         $quarterTotals = [1 => 0, 2 => 0, 3 => 0, 4 => 0];
@@ -97,6 +130,103 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
         unset($row);
         return $rows;
+    }
+
+    /**
+     * Sắp xếp thiết bị theo quý kế hoạch đầu tiên tăng dần.
+     * Dòng chưa chọn quý được xếp sau cùng, giữa các dòng cùng quý giữ thứ tự hiện tại.
+     */
+    private function sortRowsByQuarter(array $rows): array
+    {
+        $indexed = [];
+        foreach ($rows as $index => $row) {
+            $firstQuarter = 5;
+            for ($q = 1; $q <= 4; $q++) {
+                if (!empty($row['quarters'][$q])) {
+                    $firstQuarter = $q;
+                    break;
+                }
+            }
+            $indexed[] = ['index' => $index, 'quarter' => $firstQuarter, 'row' => $row];
+        }
+
+        usort($indexed, static function (array $a, array $b): int {
+            $quarterCompare = $a['quarter'] <=> $b['quarter'];
+            return $quarterCompare !== 0 ? $quarterCompare : $a['index'] <=> $b['index'];
+        });
+
+        return array_map(static fn(array $item): array => $item['row'], $indexed);
+    }
+
+    /**
+     * Lấy thứ tự S/N từ bảng import tạm, theo STT Excel và thứ tự nhập khi STT trùng.
+     */
+    private function loadBddkTempRows(): ?array
+    {
+        $tableCheck = $this->db->prepare(
+            'SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
+        );
+        $tableCheck->execute(['import_temp_bddk']);
+        if ((int)$tableCheck->fetchColumn() === 0) {
+            return null;
+        }
+
+        $statement = $this->db->query(
+            "SELECT stt, so_serial FROM import_temp_bddk
+             WHERE so_serial IS NOT NULL AND TRIM(so_serial) <> ''
+             ORDER BY CASE WHEN stt IS NULL THEN 1 ELSE 0 END, stt ASC, id ASC"
+        );
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Ghép theo S/N, giữ STT nguồn cho các dòng trùng và xếp thiết bị không khớp ở cuối.
+     */
+    private function sortRowsByTempOrder(array $rows, array $tempRows, bool $sortByTempOrder = true): array
+    {
+        $sttsBySerial = [];
+        foreach ($tempRows as $tempRow) {
+            $key = strtoupper(trim((string)($tempRow['so_serial'] ?? '')));
+            if ($key !== '') {
+                $sttsBySerial[$key][] = $tempRow['stt'] ?? null;
+            }
+        }
+
+        $indexed = [];
+        $occurrences = [];
+        foreach ($rows as $index => $row) {
+            $serial = trim((string)($row['plan']['so_serial'] ?? ''));
+            if ($serial === '') {
+                $serial = trim((string)($row['ref']['so_serial'] ?? ''));
+            }
+            $key = strtoupper($serial);
+            $occurrence = $occurrences[$key] ?? 0;
+            $occurrences[$key] = $occurrence + 1;
+            $matchingStts = $sttsBySerial[$key] ?? [];
+            $row['temp_stt'] = $matchingStts[$occurrence] ?? null;
+            $indexed[] = [
+                'index' => $index,
+                'row' => $row,
+            ];
+        }
+
+        if ($sortByTempOrder) {
+            usort($indexed, static function (array $a, array $b): int {
+                $sttA = $a['row']['temp_stt'];
+                $sttB = $b['row']['temp_stt'];
+                if ($sttA === null && $sttB !== null) {
+                    return 1;
+                }
+                if ($sttA !== null && $sttB === null) {
+                    return -1;
+                }
+                $sttCompare = (int)$sttA <=> (int)$sttB;
+                return $sttCompare !== 0 ? $sttCompare : $a['index'] <=> $b['index'];
+            });
+        }
+
+        return array_map(static fn(array $item): array => $item['row'], $indexed);
     }
 
     /**

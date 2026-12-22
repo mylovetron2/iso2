@@ -19,6 +19,7 @@ package-lock.json
 !/migrations/20261026_allow_all_units_doi_execution.sql
 !/migrations/20261215_create_vattu_temp_iso.sql
 !/migrations/20261218_create_canh_bao_kehoach.sql
+!/migrations/20261222_create_import_temp_bddk.sql
 *.sqlite
 *.db
 

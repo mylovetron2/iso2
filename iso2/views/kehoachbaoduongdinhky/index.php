@@ -28,6 +28,12 @@ require_once __DIR__ . '/../layouts/header.php';
                class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded text-sm">
                 <i class="fas fa-chart-bar mr-1"></i> Thống kê
             </a>
+
+            <?php if (hasPermission('kehoachbaoduong.create')): ?>
+            <a href="import_temp_bddk.php" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded text-sm">
+                <i class="fas fa-file-import mr-1"></i> Import Excel bảng tạm
+            </a>
+            <?php endif; ?>
             
             <?php if (false && hasPermission('kehoachbaoduong.create')): ?>
             <a href="kehoachbaoduongdinhky.php?action=import" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded text-sm">

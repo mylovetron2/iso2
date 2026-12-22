@@ -44,6 +44,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
 
 <style>
     #plan-table td, #plan-table th { white-space: nowrap; }
+    #plan-table th.stt-col, #plan-table td.stt-cell { min-width: 48px; text-align: center; }
     #plan-table td.name-cell { white-space: normal; overflow-wrap: anywhere; min-width: 160px; max-width: 200px; }
     #plan-table th.mamay-col, #plan-table td.device-mamay { white-space: normal; overflow-wrap: anywhere; min-width: 80px; max-width: 140px; }
     #plan-table th.sn-col, #plan-table td.sn-cell { white-space: normal; overflow-wrap: anywhere; width: 70px; min-width: 70px; max-width: 70px; }
@@ -90,6 +91,16 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                     <option value="dalap" <?php echo $trangthai === 'dalap' ? 'selected' : ''; ?>>Đã chọn quý</option>
                 </select>
             </div>
+            <div>
+                <label class="block text-sm font-medium mb-1">Sắp xếp theo:</label>
+                <select name="sapxep" class="border rounded px-3 py-2" onchange="this.form.submit()">
+                    <option value="" <?php echo $sapxep === '' ? 'selected' : ''; ?>>Mặc định</option>
+                    <option value="qui_tangdan" <?php echo $sapxep === 'qui_tangdan' ? 'selected' : ''; ?>>Quý tăng dần</option>
+                    <?php if ($isDvlthTeam): ?>
+                    <option value="import_temp" <?php echo $sapxep === 'import_temp' ? 'selected' : ''; ?>>Theo STT bảng tạm (S/N)</option>
+                    <?php endif; ?>
+                </select>
+            </div>
             <?php if ($isAdmin): ?>
             <div>
                 <label class="block text-sm font-medium mb-1">Bộ phận:</label>
@@ -127,6 +138,11 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
             </div>
         </div>
     </form>
+    <?php if ($sortWarning !== null): ?>
+    <div class="bg-yellow-50 border border-yellow-300 text-yellow-800 px-4 py-3 rounded mb-4" role="status">
+        <?php echo htmlspecialchars($sortWarning, ENT_QUOTES, 'UTF-8'); ?>
+    </div>
+    <?php endif; ?>
 
     <div class="grid grid-cols-2 md:grid-cols-6 gap-4 mb-4">
         <div class="bg-blue-50 border border-blue-200 rounded-lg p-3">
@@ -195,6 +211,9 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
             <table id="plan-table" class="w-full divide-y divide-gray-200" style="width:max-content;">
                 <thead class="bg-gray-50">
                     <tr class="text-xs font-medium text-gray-500 uppercase">
+                        <?php if ($isDvlthTeam): ?>
+                        <th class="stt-col px-2 py-2">STT bảng tạm</th>
+                        <?php endif; ?>
                         <?php if ($showActions): ?>
                             <th class="px-2 py-2 text-center border-r border-gray-300">Thao tác</th>
                         <?php endif; ?>
@@ -217,6 +236,9 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 <tbody class="bg-white divide-y divide-gray-200">
                 <?php if ($canAdd): ?>
                     <tr id="new-row" class="bg-emerald-50" style="display:none">
+                        <?php if ($isDvlthTeam): ?>
+                        <td class="stt-cell px-2 py-1 text-center"></td>
+                        <?php endif; ?>
                         <?php if ($showActions): ?>
                             <td class="border-r border-gray-300"></td>
                         <?php endif; ?>
@@ -267,7 +289,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                     </tr>
                 <?php endif; ?>
                 <?php if (empty($rows)): ?>
-                    <tr id="empty-plan-row"><td colspan="<?php echo ($showActions ? 13 : 12) + ($showNhomLoai ? 1 : 0); ?>" class="px-4 py-8 text-center text-gray-500">Không có thiết bị nào.</td></tr>
+                    <tr id="empty-plan-row"><td colspan="<?php echo ($showActions ? 13 : 12) + ($showNhomLoai ? 1 : 0) + ($isDvlthTeam ? 1 : 0); ?>" class="px-4 py-8 text-center text-gray-500">Không có thiết bị nào.</td></tr>
                 <?php endif; ?>
                 <?php foreach ($rows as $row):
                     $ref = $row['ref'];
@@ -287,6 +309,9 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                         data-device-id="<?php echo $deviceId; ?>"
                         data-ref-id="<?php echo (int)($ref['id'] ?? 0); ?>"
                         data-plan-id="<?php echo (int)($plan['id'] ?? 0); ?>">
+                        <?php if ($isDvlthTeam): ?>
+                        <td class="stt-cell px-2 py-1 text-center text-sm text-gray-600"><?php echo htmlspecialchars((string)($row['temp_stt'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
+                        <?php endif; ?>
                         <?php if ($showActions): ?>
                             <td class="px-2 py-1 text-center border-r border-gray-300" style="white-space:nowrap">
                                 <?php if ($canEditDevice): ?>

@@ -77,4 +77,39 @@ final class KeHoachNamTiepMergeQuartersTest extends TestCase
         self::assertSame('', $plan['qui_4']);
         self::assertCount(3, $this->plans());
     }
+
+    public function testRowsCanFollowTemporaryImportOrderBySerial(): void
+    {
+        $rows = [
+            ['ref' => ['so_serial' => 'SN-2'], 'plan' => null],
+            ['ref' => ['so_serial' => 'NOT-IN-TEMP'], 'plan' => null],
+            ['ref' => ['so_serial' => 'SN-1'], 'plan' => null],
+            ['ref' => ['so_serial' => 'SN-2'], 'plan' => null],
+        ];
+
+        $sorted = $this->call('sortRowsByTempOrder', $rows, [
+            ['stt' => 12, 'so_serial' => 'SN-1'],
+            ['stt' => 31, 'so_serial' => 'SN-2'],
+            ['stt' => 27, 'so_serial' => 'SN-2'],
+        ]);
+
+        self::assertSame(['SN-1', 'SN-2', 'SN-2', 'NOT-IN-TEMP'], array_column(array_column($sorted, 'ref'), 'so_serial'));
+        self::assertSame([12, 27, 31, null], array_column($sorted, 'temp_stt'));
+    }
+
+    public function testTemporarySttCanBeShownWithoutChangingCurrentRowOrder(): void
+    {
+        $rows = [
+            ['ref' => ['so_serial' => 'SN-2'], 'plan' => null],
+            ['ref' => ['so_serial' => 'SN-1'], 'plan' => null],
+        ];
+
+        $annotated = $this->call('sortRowsByTempOrder', $rows, [
+            ['stt' => 12, 'so_serial' => 'SN-1'],
+            ['stt' => 27, 'so_serial' => 'SN-2'],
+        ], false);
+
+        self::assertSame(['SN-2', 'SN-1'], array_column(array_column($annotated, 'ref'), 'so_serial'));
+        self::assertSame([27, 12], array_column($annotated, 'temp_stt'));
+    }
 }
