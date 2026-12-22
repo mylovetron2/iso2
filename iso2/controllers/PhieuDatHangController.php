@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/ActivityLogger.php';
+require_once __DIR__ . '/../includes/phieu_dat_hang_receive.php';
 
 /**
  * Controller quản lý Phiếu đặt hàng vật tư
@@ -186,7 +187,19 @@ class PhieuDatHangController
                 throw new Exception('Giỏ hàng trống. Vui lòng chọn vật tư trước.');
             }
 
+            $supplierValue = $_POST['nha_cung_cap'] ?? '';
+            $contractNumberValue = $_POST['so_hd_ncc'] ?? '';
+            if (!is_scalar($supplierValue) || !is_scalar($contractNumberValue)) {
+                throw new InvalidArgumentException('Thông tin nhà cung cấp không hợp lệ.');
+            }
+            $nhaCungCap = trim((string)$supplierValue);
+            $soHdNcc = trim((string)$contractNumberValue);
+
             $this->db->beginTransaction();
+            $canUpdateVatTuPrice = hasPermission('vattu.edit');
+            $updateVatTuPrice = $this->db->prepare(
+                'UPDATE vattu_thanh_ly_iso SET dongia = ? WHERE stt = ?'
+            );
 
             // Tạo mã phiếu
             $ma_phieu = $this->generateMaPhieu();
@@ -203,8 +216,8 @@ class PhieuDatHangController
                 $ma_phieu,
                 $this->userId,
                 $_POST['ghi_chu'] ?? null,
-                $_POST['nha_cung_cap'] ?? null,
-                $_POST['so_hd_ncc'] ?? null,
+                $nhaCungCap !== '' ? $nhaCungCap : null,
+                $soHdNcc !== '' ? $soHdNcc : null,
                 $_POST['ngay_du_kien_nhan'] ?? date('Y-m-d', strtotime('+7 days')),
                 $this->userId  // Người tạo cũng là người duyệt
             ]);
@@ -213,7 +226,35 @@ class PhieuDatHangController
 
             // Insert chi tiết từ giỏ hàng
             foreach ($cartItems as $item) {
-                $thanh_tien = $item['so_luong'] * $item['dongia'];
+                $vattuStt = (int)($item['stt'] ?? 0);
+                if ($vattuStt <= 0) {
+                    throw new InvalidArgumentException('Không xác định được vật tư trong giỏ hàng.');
+                }
+
+                $orderItem = $_POST['items'][$vattuStt] ?? [];
+                if (!is_array($orderItem)) {
+                    throw new InvalidArgumentException('Dữ liệu vật tư đặt hàng không hợp lệ.');
+                }
+
+                $priceValue = $orderItem['dongia'] ?? '';
+                if (!is_scalar($priceValue)) {
+                    throw new InvalidArgumentException('Đơn giá không hợp lệ.');
+                }
+                $priceInput = trim((string)$priceValue);
+                $donGia = $priceInput === '' ? (float)($item['dongia'] ?? 0) : $priceInput;
+                if (!is_numeric($donGia) || !is_finite((float)$donGia) || (float)$donGia < 0) {
+                    throw new InvalidArgumentException('Đơn giá không hợp lệ.');
+                }
+                if ($priceInput !== '' && $canUpdateVatTuPrice) {
+                    $updateVatTuPrice->execute([$donGia, $vattuStt]);
+                }
+
+                $noteValue = $orderItem['ghi_chu'] ?? $item['ghi_chu'] ?? '';
+                if (!is_scalar($noteValue)) {
+                    throw new InvalidArgumentException('Ghi chú không hợp lệ.');
+                }
+                $ghiChu = trim((string)$noteValue);
+                $thanh_tien = $item['so_luong'] * $donGia;
                 
                 $stmt = $this->db->prepare("
                     INSERT INTO phieu_dat_hang_chi_tiet (
@@ -231,9 +272,9 @@ class PhieuDatHangController
                     $item['dactinhkt_tiengviet'],
                     $item['dvt_tiengviet'],
                     $item['so_luong'], // Từ giỏ hàng
-                    $item['dongia'],
+                    $donGia,
                     $thanh_tien,
-                    $item['ghi_chu']
+                    $ghiChu
                 ]);
             }
 
@@ -410,6 +451,7 @@ class PhieuDatHangController
                     FROM phieu_dat_hang_chi_tiet ct
                     LEFT JOIN vattu_thanh_ly_iso v ON ct.vattu_stt = v.stt
                     WHERE ct.phieu_id = ?
+                    ORDER BY ct.id
                 ");
                 $stmt->execute([$id]);
                 $chi_tiet = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -425,103 +467,49 @@ class PhieuDatHangController
 
         } else {
             // POST - xác nhận nhận hàng và nhập kho tự động
+            $phieu_id = isset($_POST['phieu_id']) ? (int)$_POST['phieu_id'] : 0;
             try {
-                $this->db->beginTransaction();
-
-                $phieu_id = isset($_POST['phieu_id']) ? (int)$_POST['phieu_id'] : 0;
                 $chi_tiet_ids = $_POST['chi_tiet_id'] ?? [];
                 $so_luong_nhan_list = $_POST['so_luong_nhan'] ?? [];
                 $vi_tri_kho = $_POST['vi_tri_kho'] ?? null;
                 $ghi_chu = $_POST['ghi_chu'] ?? null;
-
-                // Cập nhật số lượng nhận
-                $totalReceived = 0;
-                $totalOrdered = 0;
-
-                foreach ($chi_tiet_ids as $index => $chi_tiet_id) {
-                    $chi_tiet_id = (int)$chi_tiet_id;
-                    $so_luong_nhan = (int)($so_luong_nhan_list[$index] ?? 0);
-
-                    if ($so_luong_nhan > 0) {
-                        // Lấy thông tin hiện tại
-                        $stmt = $this->db->prepare("SELECT so_luong_dat, so_luong_nhan, vattu_stt FROM phieu_dat_hang_chi_tiet WHERE id = ?");
-                        $stmt->execute([$chi_tiet_id]);
-                        $current = $stmt->fetch(PDO::FETCH_ASSOC);
-
-                        $new_so_luong_nhan = $current['so_luong_nhan'] + $so_luong_nhan;
-
-                        // Cập nhật số lượng nhận trong chi tiết
-                        $stmt = $this->db->prepare("UPDATE phieu_dat_hang_chi_tiet SET so_luong_nhan = ? WHERE id = ?");
-                        $stmt->execute([$new_so_luong_nhan, $chi_tiet_id]);
-
-                        // --- NHẬP KHO TỰ ĐỘNG ---
-                        // Lấy số lượng tồn kho hiện tại
-                        $stmt = $this->db->prepare("SELECT soluong_conlai FROM vattu_thanh_ly_iso WHERE stt = ?");
-                        $stmt->execute([$current['vattu_stt']]);
-                        $current_stock = (float)$stmt->fetchColumn();
-
-                        $new_stock = $current_stock + $so_luong_nhan;
-
-                        // Cập nhật tồn kho
-                        $stmt = $this->db->prepare("UPDATE vattu_thanh_ly_iso SET soluong_conlai = ? WHERE stt = ?");
-                        $stmt->execute([$new_stock, $current['vattu_stt']]);
-
-                        // Ghi log lịch sử nhập kho
-                        $stmt = $this->db->prepare("
-                            INSERT INTO lich_su_nhap_kho (
-                                phieu_dat_hang_id, phieu_chi_tiet_id, vattu_stt, so_luong,
-                                so_luong_truoc, so_luong_sau, nguoi_nhap, vi_tri_kho, ghi_chu
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        ");
-                        $stmt->execute([
-                            $phieu_id,
-                            $chi_tiet_id,
-                            $current['vattu_stt'],
-                            $so_luong_nhan,
-                            $current_stock,
-                            $new_stock,
-                            $this->userId,
-                            $vi_tri_kho,
-                            $ghi_chu
-                        ]);
-
-                        $totalReceived += $new_so_luong_nhan;
-                        $totalOrdered += $current['so_luong_dat'];
-                    }
+                $supplierValue = $_POST['nha_cung_cap'] ?? '';
+                $contractNumberValue = $_POST['so_hd_ncc'] ?? '';
+                if (!is_array($chi_tiet_ids) || !is_array($so_luong_nhan_list)
+                    || !is_string($supplierValue) || !is_string($contractNumberValue)
+                    || ($vi_tri_kho !== null && !is_string($vi_tri_kho))
+                    || ($ghi_chu !== null && !is_string($ghi_chu))) {
+                    throw new InvalidArgumentException('Thông tin nhận hàng không hợp lệ.');
                 }
+                $nhaCungCap = trim((string)$supplierValue);
+                $soHdNcc = trim((string)$contractNumberValue);
 
-                // Cập nhật trạng thái phiếu - nếu nhận đủ thì chuyển sang 'stocked'
-                $new_status = ($totalReceived >= $totalOrdered) ? 'stocked' : 'partial_received';
-                $stmt = $this->db->prepare("
-                    UPDATE phieu_dat_hang 
-                    SET trang_thai = ?, 
-                        nguoi_nhan_hang = ?, 
-                        ngay_nhan_hang = NOW(),
-                        nguoi_nhap_kho = ?,
-                        ngay_nhap_kho = NOW()
-                    WHERE id = ?
-                ");
-                $stmt->execute([$new_status, $this->userId, $this->userId, $phieu_id]);
-
-                $this->db->commit();
+                $result = phieuDatHangReceive(
+                    $this->db, $phieu_id, $chi_tiet_ids, $so_luong_nhan_list,
+                    $this->userId, $nhaCungCap, $soHdNcc, $vi_tri_kho, $ghi_chu
+                );
 
                 $this->logger->log(
                     'phieu_dat_hang',
                     'UPDATE',
                     $phieu_id,
                     null,
-                    ['received' => $totalReceived, 'ordered' => $totalOrdered, 'description' => "Nhận hàng và nhập kho: {$totalReceived}/{$totalOrdered}"]
+                    ['received' => $result['received'], 'ordered' => $result['ordered'],
+                     'description' => "Nhận hàng và nhập kho: {$result['received']}/{$result['ordered']}"]
                 );
 
                 $_SESSION['success'] = 'Đã xác nhận nhận hàng và nhập kho thành công';
                 header("Location: phieudathang.php?action=view&id=$phieu_id");
                 exit;
 
-            } catch (Exception $e) {
-                $this->db->rollBack();
+            } catch (Throwable $e) {
                 error_log("Error in PhieuDatHangController::receive (POST): " . $e->getMessage());
-                $_SESSION['error'] = $e->getMessage();
-                header('Location: phieudathang.php');
+                $_SESSION['error'] = $e instanceof InvalidArgumentException || $e instanceof PhieuDatHangReceiveConfigurationException
+                    ? $e->getMessage()
+                    : 'Không thể xác nhận nhập hàng; dữ liệu chưa được lưu. Vui lòng kiểm tra nhật ký lỗi.';
+                header('Location: ' . ($phieu_id > 0
+                    ? "phieudathang.php?action=receive&id=$phieu_id"
+                    : 'phieudathang.php'));
                 exit;
             }
         }
@@ -845,11 +833,12 @@ class PhieuDatHangController
             $sheet->getColumnDimension('F')->setWidth(12);
             $sheet->getColumnDimension('G')->setWidth(10);
             $sheet->getColumnDimension('H')->setWidth(15);
+            $sheet->getColumnDimension('I')->setWidth(35);
             
             $currentRow = 1;
             
             // Title row
-            $sheet->mergeCells("A{$currentRow}:H{$currentRow}");
+            $sheet->mergeCells("A{$currentRow}:I{$currentRow}");
             $sheet->setCellValue("A{$currentRow}", "СПЕЦИФИКАЦИЯ - Danh mục vật tư thiết bị");
             $sheet->getStyle("A{$currentRow}")->getFont()->setBold(true)->setSize(14);
             $sheet->getStyle("A{$currentRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
@@ -857,14 +846,14 @@ class PhieuDatHangController
             
             // Subtitle row
             $year = date('Y', strtotime($phieu['ngay_lap']));
-            $sheet->mergeCells("A{$currentRow}:H{$currentRow}");
+            $sheet->mergeCells("A{$currentRow}:I{$currentRow}");
             $sheet->setCellValue("A{$currentRow}", "ИЗМЕРИТЕЛЬНЫЕ ПРИБОРЫ НА {$year} ГОД");
             $sheet->getStyle("A{$currentRow}")->getFont()->setBold(true)->setSize(12);
             $sheet->getStyle("A{$currentRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
             $currentRow++;
             
             // Department row
-            $sheet->mergeCells("A{$currentRow}:H{$currentRow}");
+            $sheet->mergeCells("A{$currentRow}:I{$currentRow}");
             $sheet->setCellValue("A{$currentRow}", "Подразделение: КПГ");
             $sheet->getStyle("A{$currentRow}")->getFont()->setBold(true);
             $sheet->getStyle("A{$currentRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
@@ -891,7 +880,10 @@ class PhieuDatHangController
             $sheet->setCellValue("G{$headerRow1}", "Oбъем\n(Số lượng)");
             
             $sheet->mergeCells("H{$headerRow1}:H" . ($headerRow1 + 1));
-            $sheet->setCellValue("H{$headerRow1}", "Примечание\n(Ghi chú)");
+            $sheet->setCellValue("H{$headerRow1}", "Цена за единицу\n(Đơn giá)");
+
+            $sheet->mergeCells("I{$headerRow1}:I" . ($headerRow1 + 1));
+            $sheet->setCellValue("I{$headerRow1}", "Примечание\n(Ghi chú)");
             
             // Header row 2 - Sub headers for name columns
             $headerRow2 = $currentRow + 1;
@@ -900,7 +892,7 @@ class PhieuDatHangController
             $sheet->setCellValue("D{$headerRow2}", "На Вьетнам. Языке (Tiếng Việt)");
             
             // Style header rows
-            $headerRange = "A{$headerRow1}:H{$headerRow2}";
+            $headerRange = "A{$headerRow1}:I{$headerRow2}";
             $sheet->getStyle($headerRange)->getFont()->setBold(true);
             $sheet->getStyle($headerRange)->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
             $sheet->getStyle($headerRange)->getAlignment()->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER);
@@ -923,18 +915,20 @@ class PhieuDatHangController
                 $sheet->setCellValue("E{$currentRow}", $item['dac_tinh_ky_thuat'] ?? '');
                 $sheet->setCellValue("F{$currentRow}", $item['don_vi'] ?? '');
                 $sheet->setCellValue("G{$currentRow}", $item['so_luong_dat']);
-                $sheet->setCellValue("H{$currentRow}", $item['ghi_chu'] ?? '');
+                $sheet->setCellValue("H{$currentRow}", $item['don_gia'] ?? 0);
+                $sheet->setCellValue("I{$currentRow}", $item['ghi_chu'] ?? '');
                 
                 // Style data row
-                $sheet->getStyle("A{$currentRow}:H{$currentRow}")->getBorders()->getAllBorders()
+                $sheet->getStyle("A{$currentRow}:I{$currentRow}")->getBorders()->getAllBorders()
                     ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN);
                 $sheet->getStyle("A{$currentRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
                 $sheet->getStyle("F{$currentRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
                 $sheet->getStyle("G{$currentRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle("H{$currentRow}")->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_RIGHT);
                 
                 // Wrap text for long content
                 $sheet->getStyle("B{$currentRow}:E{$currentRow}")->getAlignment()->setWrapText(true);
-                $sheet->getStyle("H{$currentRow}")->getAlignment()->setWrapText(true);
+                $sheet->getStyle("I{$currentRow}")->getAlignment()->setWrapText(true);
                 
                 $currentRow++;
                 $stt++;

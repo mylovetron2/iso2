@@ -20,9 +20,25 @@ $statusLabels = [
 ];
 $colorClass = $statusColors[$phieu['trang_thai']] ?? 'bg-gray-500';
 $statusLabel = $statusLabels[$phieu['trang_thai']] ?? $phieu['trang_thai'];
+$importResult = $_SESSION['phieu_dathang_excel_result'] ?? null;
+if (is_array($importResult) && (int)($importResult['order_id'] ?? 0) === (int)$phieu['id']) {
+    unset($_SESSION['phieu_dathang_excel_result']);
+} else {
+    $importResult = null;
+}
 ?>
 
 <div class="container mx-auto px-4 py-6">
+    <?php if ($importResult !== null): ?>
+        <div role="status" class="bg-blue-50 border border-blue-300 text-blue-800 rounded px-4 py-3 mb-4">
+            Đã tạo phiếu với <?= (int)$importResult['imported'] ?> dòng hợp lệ.
+            <?php if (!empty($importResult['skipped'])): ?>
+                Đã bỏ qua <?= count($importResult['skipped']) ?> dòng có số lượng sai:
+                <?= htmlspecialchars(implode(', ', array_map('intval', $importResult['skipped'])), ENT_QUOTES, 'UTF-8') ?>.
+            <?php endif; ?>
+            Tồn kho chưa thay đổi.
+        </div>
+    <?php endif; ?>
     <!-- Header -->
     <div class="bg-white rounded-lg shadow-md p-6 mb-6">
         <div class="flex justify-between items-start">
@@ -95,6 +111,7 @@ $statusLabel = $statusLabels[$phieu['trang_thai']] ?? $phieu['trang_thai'];
                 <tr><td class="py-2 font-semibold">Tổng items:</td><td><?php echo count($chi_tiet); ?></td></tr>
                 <tr><td class="py-2 font-semibold">Tổng SL đặt:</td><td><?php echo array_sum(array_column($chi_tiet, 'so_luong_dat')); ?></td></tr>
                 <tr><td class="py-2 font-semibold">Đã nhận:</td><td><?php echo array_sum(array_column($chi_tiet, 'so_luong_nhan')); ?></td></tr>
+                <tr><td class="py-2 font-semibold">Tổng thành tiền:</td><td class="font-semibold"><?php echo number_format((float)array_sum(array_column($chi_tiet, 'thanh_tien')), 0, ',', '.') . ' VNĐ'; ?></td></tr>
             </table>
         </div>
     </div>
@@ -115,6 +132,7 @@ $statusLabel = $statusLabels[$phieu['trang_thai']] ?? $phieu['trang_thai'];
                         <th class="border px-3 py-2 text-center">SL nhận</th>
                         <th class="border px-3 py-2 text-right">Đơn giá</th>
                         <th class="border px-3 py-2 text-right">Thành tiền</th>
+                        <th class="border px-3 py-2">Ghi chú</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -127,6 +145,7 @@ $statusLabel = $statusLabels[$phieu['trang_thai']] ?? $phieu['trang_thai'];
                             <td class="border px-3 py-2 text-center text-green-600 font-semibold"><?php echo $item['so_luong_nhan']; ?></td>
                             <td class="border px-3 py-2 text-right"><?php echo $item['don_gia'] ? number_format($item['don_gia'], 0) : '-'; ?></td>
                             <td class="border px-3 py-2 text-right font-semibold"><?php echo $item['thanh_tien'] ? number_format($item['thanh_tien'], 0) : '-'; ?></td>
+                            <td class="border px-3 py-2"><?php echo htmlspecialchars($item['ghi_chu'] ?? ''); ?></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>

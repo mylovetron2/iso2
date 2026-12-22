@@ -83,8 +83,11 @@ switch ($action) {
             http_response_code(405);
             exit;
         }
-        if (($_SESSION['username'] ?? '') !== 'admin') {
-            denyJson('Chỉ tài khoản admin mới có quyền xóa kế hoạch');
+        if (($_SESSION['username'] ?? '') !== 'admin'
+            && !hasPermission('kehoachbaoduong.edit')
+            && !hasPermission('kehoachbaoduong.create')
+            && !hasAdminAccount()) {
+            denyJson('Bạn không có quyền xóa kế hoạch');
         }
         $controller->deleteRow();
         break;

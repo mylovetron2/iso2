@@ -1,5 +1,6 @@
 <?php
 $title = 'Tạo Phiếu Đặt Hàng';
+$canUpdateVatTuPrice = hasPermission('vattu.edit');
 require_once __DIR__ . '/../layouts/header.php';
 
 // Xác định bước hiện tại
@@ -213,6 +214,7 @@ $step = isset($_GET['step']) ? (int)$_GET['step'] : 1;
                     </a>
                 </div>
             <?php else: ?>
+                <form method="POST" action="phieudathang.php?action=store">
                 <!-- Hiển thị tóm tắt vật tư đã chọn -->
                 <div class="bg-blue-50 border border-blue-200 rounded p-4 mb-6">
                     <h3 class="font-semibold text-blue-900 mb-3">
@@ -227,6 +229,8 @@ $step = isset($_GET['step']) ? (int)$_GET['step'] : 1;
                                     <th class="px-3 py-2 text-left">Tên vật tư</th>
                                     <th class="px-3 py-2 text-center">ĐVT</th>
                                     <th class="px-3 py-2 text-center">Số lượng đặt</th>
+                                    <th class="px-3 py-2 text-right">Đơn giá</th>
+                                    <th class="px-3 py-2 text-left">Ghi chú</th>
                                 </tr>
                             </thead>
                             <tbody class="bg-white">
@@ -237,6 +241,22 @@ $step = isset($_GET['step']) ? (int)$_GET['step'] : 1;
                                         <td class="px-3 py-2"><?php echo htmlspecialchars($item['ten_tiengviet'] ?? ''); ?></td>
                                         <td class="px-3 py-2 text-center"><?php echo htmlspecialchars($item['dvt_tiengviet'] ?? ''); ?></td>
                                         <td class="px-3 py-2 text-center font-semibold"><?php echo $item['so_luong']; ?></td>
+                                        <td class="px-3 py-2">
+                                            <input type="number"
+                                                   name="items[<?php echo (int)$item['stt']; ?>][dongia]"
+                                                   value="<?php echo htmlspecialchars((string)($item['dongia'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"
+                                                   min="0"
+                                                   step="any"
+                                                   class="w-36 border rounded px-2 py-1 text-right"
+                                                   placeholder="Đơn giá">
+                                        </td>
+                                        <td class="px-3 py-2">
+                                            <input type="text"
+                                                   name="items[<?php echo (int)$item['stt']; ?>][ghi_chu]"
+                                                   value="<?php echo htmlspecialchars((string)($item['ghi_chu'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"
+                                                   class="w-48 border rounded px-2 py-1"
+                                                   placeholder="Ghi chú...">
+                                        </td>
                                     </tr>
                                 <?php endforeach; ?>
                             </tbody>
@@ -244,10 +264,13 @@ $step = isset($_GET['step']) ? (int)$_GET['step'] : 1;
                     </div>
                 </div>
 
+                <p class="text-sm text-gray-600 mb-4">
+                    Đơn giá được lưu trên phiếu.<?php if ($canUpdateVatTuPrice): ?> Đơn giá vật tư cũng sẽ được cập nhật.<?php endif; ?>
+                </p>
+
                 <!-- Form nhập thông tin NCC -->
-                <form method="POST" action="phieudathang.php?action=store">
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-                        <div style="display: none;">
+                        <div>
                             <label class="block text-sm font-semibold mb-2">
                                 Nhà cung cấp <span class="text-red-600">*</span>
                             </label>
@@ -256,7 +279,7 @@ $step = isset($_GET['step']) ? (int)$_GET['step'] : 1;
                                    class="w-full border rounded px-3 py-2" 
                                    placeholder="Tên nhà cung cấp...">
                         </div>
-                        <div style="display: none;">
+                        <div>
                             <label class="block text-sm font-semibold mb-2">
                                 Số hợp đồng NCC <span class="text-red-600">*</span>
                             </label>

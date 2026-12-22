@@ -1,5 +1,6 @@
 <?php
 $title = 'Phiếu Đặt Hàng';
+$canEditPrices = hasPermission('vattu.edit');
 require_once __DIR__ . '/../layouts/header.php';
 ?>
 
@@ -50,6 +51,9 @@ require_once __DIR__ . '/../layouts/header.php';
                                 <th rowspan="2" class="border border-gray-300 px-2 py-3 text-center align-middle" style="width: 100px;">
                                     <strong>Объем<br>(Số lượng)</strong>
                                 </th>
+                                <th rowspan="2" class="border border-gray-300 px-2 py-3 text-center align-middle" style="width: 140px;">
+                                    <strong>Цена за единицу<br>(Đơn giá VNĐ)</strong>
+                                </th>
                                 <th rowspan="2" class="border border-gray-300 px-2 py-3 text-center align-middle" style="width: 150px;">
                                     <strong>Примечание<br>(Ghi chú)</strong>
                                 </th>
@@ -71,6 +75,7 @@ require_once __DIR__ . '/../layouts/header.php';
                                 <th class="border border-gray-300 px-2 py-2 text-center"><strong>6</strong></th>
                                 <th class="border border-gray-300 px-2 py-2 text-center"><strong>7</strong></th>
                                 <th class="border border-gray-300 px-2 py-2 text-center"><strong>8</strong></th>
+                                <th class="border border-gray-300 px-2 py-2 text-center"><strong>9</strong></th>
                                 <th class="border border-gray-300 px-2 py-2 text-center no-print"></th>
                             </tr>
                         </thead>
@@ -121,6 +126,22 @@ require_once __DIR__ . '/../layouts/header.php';
                                            required>
                                 </td>
                                 <td class="border border-gray-300 px-2 py-2">
+                                    <?php if ($canEditPrices): ?>
+                                        <input type="number"
+                                               name="items[<?= $item['stt'] ?>][dongia]"
+                                               class="w-full border rounded px-2 py-1 text-right dongia-input"
+                                               value="<?= htmlspecialchars((string)($item['dongia'] ?? '')) ?>"
+                                               min="0"
+                                               step="any"
+                                               placeholder="Đơn giá">
+                                    <?php else: ?>
+                                        <input type="hidden"
+                                               name="items[<?= $item['stt'] ?>][dongia]"
+                                               value="<?= htmlspecialchars((string)($item['dongia'] ?? '')) ?>">
+                                        <span><?= htmlspecialchars((string)($item['dongia'] ?? '')) ?></span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="border border-gray-300 px-2 py-2">
                                     <input type="text" 
                                            name="items[<?= $item['stt'] ?>][ghichu]" 
                                            class="w-full border rounded px-2 py-1 text-sm" 
@@ -141,6 +162,7 @@ require_once __DIR__ . '/../layouts/header.php';
                     <strong class="text-blue-700"><i class="fas fa-info-circle mr-2"></i> Hướng dẫn:</strong>
                     <ul class="list-disc list-inside mt-2 text-sm text-gray-700">
                         <li>Nhập số lượng cần đặt hàng cho từng vật tư</li>
+                        <li>Người có quyền chỉnh sửa vật tư có thể cập nhật đơn giá</li>
                         <li>Có thể thêm ghi chú cho từng vật tư</li>
                         <li>Click <strong>Xuất Excel</strong> để tải file phiếu đặt hàng</li>
                         <li>Click <strong>In Phiếu</strong> để in trực tiếp</li>

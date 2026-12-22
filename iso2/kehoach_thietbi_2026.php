@@ -113,6 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_toggle_lock'])) 
 
 // Thêm thiết bị mới vào danh mục thietbihckd_iso (trang Đội: chỉ cho bộ phận của người dùng)
 $canAddDevice = $teamMode ? ($teamScope === null || !empty($teamScope)) : hasPermission('thietbi.create');
+$canEditDevice = $teamMode ? ($teamScope === null || !empty($teamScope)) : (hasPermission('thietbi.edit') || hasAdminAccount());
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_add_device'])) {
     if (ob_get_level()) ob_clean();
     header('Content-Type: application/json');
@@ -168,6 +169,94 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_add_device'])) {
             }
         } catch (Throwable $e) {
             error_log('Add plan device: ' . $e->getMessage());
+            $message = 'Lỗi: ' . $e->getMessage();
+        }
+    }
+    echo json_encode(['success' => false, 'message' => $message]);
+    exit;
+}
+
+// Cập nhật thông tin thiết bị trong danh mục từ trang kế hoạch
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_edit_device'])) {
+    if (ob_get_level()) ob_clean();
+    header('Content-Type: application/json');
+
+    $stt = (int)($_POST['stt'] ?? 0);
+    $device = [
+        'mavattu' => trim((string)($_POST['mavattu'] ?? '')),
+        'tenviettat' => trim((string)($_POST['tenviettat'] ?? '')),
+        'tenthietbi' => trim((string)($_POST['tenthietbi'] ?? '')),
+        'somay' => trim((string)($_POST['somay'] ?? '')),
+        'hangsx' => trim((string)($_POST['hangsx'] ?? '')),
+        'bophansh' => trim((string)($_POST['bophansh'] ?? '')),
+        'chusohuu' => trim((string)($_POST['chusohuu'] ?? '')),
+        'loaitb' => trim((string)($_POST['loaitb'] ?? '')) ?: '1',
+    ];
+    if ($device['tenviettat'] === '') $device['tenviettat'] = $device['somay'];
+    if ($device['mavattu'] === '') $device['mavattu'] = $device['somay'];
+    if (in_array(strtoupper($device['bophansh']), ['TH', 'CNC'], true)) $device['bophansh'] = 'ĐVLTH';
+    if ($device['chusohuu'] === '') $device['chusohuu'] = $device['bophansh'];
+
+    $message = null;
+    if (!$canEditDevice) {
+        $message = 'Bạn không có quyền sửa thiết bị';
+    } elseif ($stt <= 0) {
+        $message = 'Thiếu STT thiết bị';
+    } else {
+        $denied = $teamDenied($stt);
+        if ($denied !== null) $message = $denied;
+    }
+    if ($message === null && ($device['tenthietbi'] === '' || $device['somay'] === '' || $device['bophansh'] === '')) {
+        $message = 'Tên thiết bị, số máy và bộ phận sử dụng không được để trống';
+    } elseif ($message === null && $teamScope !== null && !in_array(strtoupper($device['bophansh']), $teamScope, true)) {
+        $message = 'Chỉ được sửa thiết bị thuộc bộ phận của bạn';
+    }
+
+    if ($message === null) {
+        try {
+            $stmt = $db->prepare("SELECT * FROM thietbihckd_iso WHERE stt = :stt LIMIT 1");
+            $stmt->execute([':stt' => $stt]);
+            $old = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$old) {
+                $message = 'Không tìm thấy thiết bị';
+            } else {
+                $stmt = $db->prepare("SELECT stt FROM thietbihckd_iso WHERE mavattu = :mavattu AND somay = :somay AND stt != :stt LIMIT 1");
+                $stmt->execute([':mavattu' => $device['mavattu'], ':somay' => $device['somay'], ':stt' => $stt]);
+                if ($stmt->fetchColumn() !== false) {
+                    $message = 'Thiết bị có mã vật tư và số máy này đã tồn tại';
+                } else {
+                    $db->beginTransaction();
+                    $stmt = $db->prepare("
+                        UPDATE thietbihckd_iso
+                        SET mavattu = :mavattu, tenviettat = :tenviettat, tenthietbi = :tenthietbi,
+                            somay = :somay, hangsx = :hangsx, bophansh = :bophansh,
+                            chusohuu = :chusohuu, loaitb = :loaitb
+                        WHERE stt = :stt
+                    ");
+                    $stmt->execute($device + ['stt' => $stt]);
+
+                    $stmt = $db->prepare("
+                        UPDATE kehoach_kiemdinh_2026_iso
+                        SET ten_thietbi = :ten_thietbi, ky_hieu = :ky_hieu,
+                            hang_sanxuat = :hang_sanxuat, so_may = :so_may
+                        WHERE stt = :stt
+                    ");
+                    $stmt->execute([
+                        ':ten_thietbi' => $device['tenthietbi'],
+                        ':ky_hieu' => $device['tenviettat'],
+                        ':hang_sanxuat' => $device['hangsx'],
+                        ':so_may' => $device['somay'],
+                        ':stt' => $stt,
+                    ]);
+                    $logger->log('thietbihckd_iso', 'UPDATE', $stt, $old, $device + ['via' => 'kehoach_thietbi']);
+                    $db->commit();
+                    echo json_encode(['success' => true, 'message' => 'Đã cập nhật thiết bị']);
+                    exit;
+                }
+            }
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            error_log('Edit plan device: ' . $e->getMessage());
             $message = 'Lỗi: ' . $e->getMessage();
         }
     }
@@ -742,7 +831,7 @@ $limit = 50;
 $offset = ($page - 1) * $limit;
 
 // Nếu có search hoặc chọn sắp xếp Đội TH thì hiển thị tất cả (không phân trang)
-$showAll = !empty($search) || $sortOrder === 'doith';
+$showAll = $search !== '' || $sortOrder === 'doith';
 
 // Thứ tự số máy của Đội TH
 $doiThOrder = [
@@ -760,12 +849,10 @@ $doiThOrder = [
 $where = ['1=1'];
 $params = [];
 
-if ($search) {
-    $where[] = "(mavattu LIKE :search OR tenthietbi LIKE :search2 OR somay LIKE :search3 OR chusohuu LIKE :search4)";
-    $params[':search'] = "%$search%";
-    $params[':search2'] = "%$search%";
-    $params[':search3'] = "%$search%";
-    $params[':search4'] = "%$search%";
+if ($search !== '') {
+    [$searchClause, $searchParams] = kehoachEquipmentSearch($search);
+    $where[] = $searchClause;
+    $params += $searchParams;
 }
 
 if ($loaitb === '1-5') {
@@ -1171,7 +1258,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                     <option value="<?= $y ?>" <?= $y === $nam ? 'selected' : '' ?>><?= file_exists(__DIR__ . '/kehoach_' . $y . '_lock.flag') ? '🔒 ' : '' ?>Năm <?= $y ?></option>
                 <?php endforeach; ?>
             </select>
-            <input type="text" name="search" placeholder="Tìm kiếm thiết bị, số máy, chủ sở hữu..." value="<?= htmlspecialchars($search) ?>">
+            <input type="text" name="search" placeholder="Tìm thiết bị, ký/mã hiệu, số máy, chủ sở hữu..." value="<?= htmlspecialchars($search) ?>">
             
             <select name="loaitb" onchange="this.form.submit()">
                 <option value="">-- Tất cả loại TB --</option>
@@ -1311,7 +1398,8 @@ require_once __DIR__ . '/views/layouts/header.php';
                             </th>
                             <?php endif; ?>
                             <th rowspan="2" style="width: 3%;">STT</th>
-                            <th rowspan="2" style="width: 18%;">Tên thiết bị, mẫu chuẩn/Vật chuẩn</th>
+                            <th rowspan="2" style="width: 10%;">Loại thiết bị</th>
+                            <th rowspan="2" style="width: 15%;">Tên thiết bị, mẫu chuẩn/Vật chuẩn</th>
                             <th rowspan="2" style="width: 8%;">Ký/Mã hiệu</th>
                             <th rowspan="2" style="width: 8%;">Số máy</th>
                             <th rowspan="2" style="width: 10%;">Nước/Hãng SX</th>
@@ -1321,7 +1409,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                             <th rowspan="2" style="width: 5%;">Đã KĐ</th>
                             <th rowspan="2" style="width: 5%;">Hồ sơ</th>
                             <th rowspan="2" style="width: 5%; display: none;">Lưu</th>
-                            <th rowspan="2" style="width: 4%; <?= $isLocked ? 'display:none;' : '' ?>" id="thDeleteCol">Xóa</th>
+                            <th rowspan="2" style="width: 8%; <?= $isLocked ? 'display:none;' : '' ?>" id="thDeleteCol">Thao tác</th>
                         </tr>
                         <tr>
                             <?php for ($i = 1; $i <= 12; $i++): ?>
@@ -1332,7 +1420,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                     <tbody>
                         <?php if (empty($thietbiList)): ?>
                             <tr>
-                                <td colspan="<?= $teamMode ? 22 : 23 ?>" style="text-align: center; padding: 20px;">
+                                <td colspan="<?= $isLocked ? 22 : ($teamMode ? 23 : 24) ?>" style="text-align: center; padding: 20px;">
                                     Không có thiết bị nào. Vui lòng thêm thiết bị vào hệ thống trước.
                                 </td>
                             </tr>
@@ -1356,24 +1444,8 @@ require_once __DIR__ . '/views/layouts/header.php';
                                 </td>
                                 <?php endif; ?>
                                 <td><?= $displaySTT++ ?></td>
-                                <td><a href="/iso2/bangcanhbao.php?action=formhoso&mavattu=<?= urlencode($tb['mavattu'] ?? '') ?>&stt=<?= (int)$tb['stt'] ?>" target="_blank" style="color:#1565c0;text-decoration:none;" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none'">                                <?= htmlspecialchars($tb['tenthietbi']) ?></a>
-                                                                    <?php if ($canAddDevice && !$isLocked): ?>
-                                                                    <button type="button"
-                                                                            class="btn-copy-device"
-                                                                            data-ten="<?= htmlspecialchars((string)($tb['tenthietbi'] ?? '')) ?>"
-                                                                            data-kyhieu="<?= htmlspecialchars((string)($tb['tenviettat'] ?? '')) ?>"
-                                                                            data-mavattu="<?= htmlspecialchars((string)($tb['mavattu'] ?? '')) ?>"
-                                                                            data-hangsx="<?= htmlspecialchars((string)($tb['hangsx'] ?? '')) ?>"
-                                                                            data-loaitb="<?= htmlspecialchars((string)($tb['loaitb'] ?? '')) ?>"
-                                                                            data-bophansh="<?= htmlspecialchars((string)($tb['bophansh'] ?? '')) ?>"
-                                                                            data-chusohuu="<?= htmlspecialchars((string)($tb['chusohuu'] ?? '')) ?>"
-                                                                            onclick="copyDevice(this)"
-                                                                            title="Copy thiết bị này (tạo thiết bị mới với thông tin tương tự)"
-                                                                            style="border:none; background:none; cursor:pointer; color:#6c757d; padding:0 4px;">
-                                                                        <i class="fas fa-copy" aria-hidden="true"></i>
-                                                                    </button>
-                                                                    <?php endif; ?>
-                                                                </td>
+                                <td><?= htmlspecialchars(loaiThietBiLabel($tb['loaitb'] ?? '', $loaiTBOptions)) ?></td>
+                                <td><a href="/iso2/bangcanhbao.php?action=formhoso&mavattu=<?= urlencode($tb['mavattu'] ?? '') ?>&stt=<?= (int)$tb['stt'] ?>" target="_blank" style="color:#1565c0;text-decoration:none;" onmouseover="this.style.textDecoration='underline'" onmouseout="this.style.textDecoration='none"><?= htmlspecialchars($tb['tenthietbi']) ?></a></td>
                                 <td><?= htmlspecialchars($tb['tenviettat'] ?? '') ?></td>
                                 <td><?= htmlspecialchars($tb['somay'] ?? '') ?></td>
                                 <td><?= htmlspecialchars($tb['hangsx'] ?? '') ?></td>
@@ -1442,14 +1514,51 @@ require_once __DIR__ . '/views/layouts/header.php';
                                     </button>
                                 </td>
                                 <td style="text-align: center; <?= $isLocked ? 'display:none;' : '' ?>" class="td-delete-col">
-                                    <button type="button" 
-                                            class="btn-delete" 
-                                            data-stt="<?= (int)$tb['stt'] ?>"
-                                            data-ten="<?= htmlspecialchars($tb['tenthietbi']) ?>"
-                                            onclick="deleteEquipmentPlan(this)"
-                                            title="Xóa kế hoạch của thiết bị này">
-                                        🗑️
-                                    </button>
+                                    <div style="display:flex; gap:5px; justify-content:center; align-items:center;">
+                                        <?php if ($canEditDevice): ?>
+                                        <button type="button"
+                                                class="btn-edit-device"
+                                                data-stt="<?= (int)$tb['stt'] ?>"
+                                                data-ten="<?= htmlspecialchars((string)($tb['tenthietbi'] ?? '')) ?>"
+                                                data-kyhieu="<?= htmlspecialchars((string)($tb['tenviettat'] ?? '')) ?>"
+                                                data-somay="<?= htmlspecialchars((string)($tb['somay'] ?? '')) ?>"
+                                                data-mavattu="<?= htmlspecialchars((string)($tb['mavattu'] ?? '')) ?>"
+                                                data-hangsx="<?= htmlspecialchars((string)($tb['hangsx'] ?? '')) ?>"
+                                                data-loaitb="<?= htmlspecialchars((string)($tb['loaitb'] ?? '')) ?>"
+                                                data-bophansh="<?= htmlspecialchars((string)($tb['bophansh'] ?? '')) ?>"
+                                                data-chusohuu="<?= htmlspecialchars((string)($tb['chusohuu'] ?? '')) ?>"
+                                                onclick="editDevice(this)"
+                                                title="Sửa thiết bị"
+                                                style="border:none; background:#17a2b8; color:white; border-radius:4px; cursor:pointer; padding:5px 7px;">
+                                            <i class="fas fa-edit" aria-hidden="true"></i>
+                                        </button>
+                                        <?php endif; ?>
+                                        <?php if ($canAddDevice): ?>
+                                        <button type="button"
+                                                class="btn-copy-device"
+                                                data-ten="<?= htmlspecialchars((string)($tb['tenthietbi'] ?? '')) ?>"
+                                                data-kyhieu="<?= htmlspecialchars((string)($tb['tenviettat'] ?? '')) ?>"
+                                                data-mavattu="<?= htmlspecialchars((string)($tb['mavattu'] ?? '')) ?>"
+                                                data-hangsx="<?= htmlspecialchars((string)($tb['hangsx'] ?? '')) ?>"
+                                                data-loaitb="<?= htmlspecialchars((string)($tb['loaitb'] ?? '')) ?>"
+                                                data-bophansh="<?= htmlspecialchars((string)($tb['bophansh'] ?? '')) ?>"
+                                                data-chusohuu="<?= htmlspecialchars((string)($tb['chusohuu'] ?? '')) ?>"
+                                                onclick="copyDevice(this)"
+                                                title="Copy thiết bị"
+                                                style="border:none; background:#6c757d; color:white; border-radius:4px; cursor:pointer; padding:5px 7px;">
+                                            <i class="fas fa-copy" aria-hidden="true"></i>
+                                        </button>
+                                        <?php endif; ?>
+                                        <button type="button"
+                                                class="btn-delete"
+                                                data-stt="<?= (int)$tb['stt'] ?>"
+                                                data-ten="<?= htmlspecialchars($tb['tenthietbi']) ?>"
+                                                onclick="deleteEquipmentPlan(this)"
+                                                title="Xóa kế hoạch của thiết bị này"
+                                                style="border:none; background:#dc3545; color:white; border-radius:4px; cursor:pointer; padding:5px 7px;">
+                                            <i class="fas fa-trash" aria-hidden="true"></i>
+                                        </button>
+                                    </div>
                                 </td>
                             </tr>
                             <?php endforeach; ?>
@@ -1466,7 +1575,7 @@ require_once __DIR__ . '/views/layouts/header.php';
         
         <div style="margin-top: 20px; padding: 15px; background: #e7f3fe; border-left: 4px solid #2196F3;">
             <strong>Tổng số thiết bị: <?= $totalRecords ?></strong>
-            <?php if (!$search && $totalPages > 1): ?>
+            <?php if ($search === '' && $totalPages > 1): ?>
                 (Hiển thị: <?= count($thietbiList) ?> - Trang <?= $page ?>/<?= $totalPages ?>)
             <?php else: ?>
                 (Hiển thị: <?= count($thietbiList) ?>)
@@ -1510,7 +1619,7 @@ require_once __DIR__ . '/views/layouts/header.php';
             <?php endforeach; ?>
         </div>
         
-        <?php if (!$search && $totalPages > 1): ?>
+        <?php if ($search === '' && $totalPages > 1): ?>
         <div style="margin-top: 20px; padding: 15px; text-align: center;">
             <div style="display: inline-flex; gap: 5px; align-items: center;">
                 <?php if ($page > 1): ?>
@@ -2142,7 +2251,7 @@ require_once __DIR__ . '/views/layouts/header.php';
     <div id="addDeviceModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center;">
         <div style="background:white; padding:24px; border-radius:10px; width:560px; max-width:95vw; max-height:92vh; overflow:auto; box-shadow:0 8px 32px rgba(0,0,0,0.25);">
             <h3 style="margin:0 0 6px 0; color:#333;">➕ Thêm thiết bị vào danh mục</h3>
-            <p style="margin:0 0 14px 0; color:#666; font-size:13px;">Thiết bị mới được lưu vào danh mục thiết bị HC/KĐ và hiện trong danh sách để lập kế hoạch năm <?= $nam ?>.</p>
+            <p id="deviceModalDescription" style="margin:0 0 14px 0; color:#666; font-size:13px;">Thiết bị mới được lưu vào danh mục thiết bị HC/KĐ và hiện trong danh sách để lập kế hoạch năm <?= $nam ?>.</p>
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px 14px;">
                 <div style="grid-column:1 / -1;">
                     <label style="font-size:13px;">Tên thiết bị *</label>
@@ -2194,8 +2303,16 @@ require_once __DIR__ . '/views/layouts/header.php';
     </div>
 
     <script>
+    let addDeviceMode = 'add';
+    let addDeviceStt = 0;
+
     function openAddDeviceModal() {
+        addDeviceMode = 'add';
+        addDeviceStt = 0;
         document.getElementById('addDeviceError').style.display = 'none';
+        document.querySelector('#addDeviceModal h3').textContent = '➕ Thêm thiết bị vào danh mục';
+        document.getElementById('deviceModalDescription').textContent = 'Thiết bị mới được lưu vào danh mục thiết bị HC/KĐ và hiện trong danh sách để lập kế hoạch năm <?= $nam ?>.';
+        document.getElementById('addDeviceSubmit').textContent = 'Thêm thiết bị';
         document.getElementById('addDeviceModal').style.display = 'flex';
         document.getElementById('addDevTen').focus();
     }
@@ -2203,6 +2320,8 @@ require_once __DIR__ . '/views/layouts/header.php';
     // Mở form thêm thiết bị với thông tin copy từ dòng được chọn; số máy để trống vì phải khác thiết bị gốc
     function copyDevice(btn) {
         const d = btn.dataset;
+        addDeviceMode = 'copy';
+        addDeviceStt = 0;
         const setSelect = (id, val) => {
             const sel = document.getElementById(id);
             if (val && Array.from(sel.options).some(o => o.value === val)) sel.value = val;
@@ -2215,12 +2334,42 @@ require_once __DIR__ . '/views/layouts/header.php';
         document.getElementById('addDevChuSoHuu').value = d.chusohuu || '';
         setSelect('addDevLoai', d.loaitb);
         setSelect('addDevBoPhan', d.bophansh);
-        openAddDeviceModal();
+        document.getElementById('addDeviceError').style.display = 'none';
+        document.querySelector('#addDeviceModal h3').textContent = '📋 Copy thiết bị';
+        document.getElementById('deviceModalDescription').textContent = 'Số máy có thể thay đổi để tạo một thiết bị mới; thông tin còn lại được sao chép từ thiết bị gốc.';
+        document.getElementById('addDeviceSubmit').textContent = 'Tạo thiết bị copy';
+        document.getElementById('addDeviceModal').style.display = 'flex';
         document.getElementById('addDevSoMay').focus();
+    }
+
+    function editDevice(btn) {
+        const d = btn.dataset;
+        addDeviceMode = 'edit';
+        addDeviceStt = parseInt(d.stt, 10) || 0;
+        const setSelect = (id, val) => {
+            const sel = document.getElementById(id);
+            if (val && Array.from(sel.options).some(o => o.value === val)) sel.value = val;
+        };
+        document.getElementById('addDevTen').value = d.ten || '';
+        document.getElementById('addDevKyHieu').value = d.kyhieu || '';
+        document.getElementById('addDevSoMay').value = d.somay || '';
+        document.getElementById('addDevMaVatTu').value = d.mavattu || '';
+        document.getElementById('addDevHangSx').value = d.hangsx || '';
+        document.getElementById('addDevChuSoHuu').value = d.chusohuu || '';
+        setSelect('addDevLoai', d.loaitb);
+        setSelect('addDevBoPhan', d.bophansh);
+        document.getElementById('addDeviceError').style.display = 'none';
+        document.querySelector('#addDeviceModal h3').textContent = '✏️ Sửa thông tin thiết bị';
+        document.getElementById('deviceModalDescription').textContent = 'Thay đổi sẽ được cập nhật vào danh mục thiết bị và đồng bộ sang các dòng kế hoạch liên quan.';
+        document.getElementById('addDeviceSubmit').textContent = 'Lưu thay đổi';
+        document.getElementById('addDeviceModal').style.display = 'flex';
+        document.getElementById('addDevTen').focus();
     }
 
     function closeAddDeviceModal() {
         document.getElementById('addDeviceModal').style.display = 'none';
+        addDeviceMode = 'add';
+        addDeviceStt = 0;
         ['addDevTen', 'addDevKyHieu', 'addDevSoMay', 'addDevMaVatTu', 'addDevHangSx', 'addDevChuSoHuu'].forEach(id => { document.getElementById(id).value = ''; });
     }
 
@@ -2235,9 +2384,11 @@ require_once __DIR__ . '/views/layouts/header.php';
             return;
         }
 
+        const isEditing = addDeviceMode === 'edit';
         const fd = new FormData();
-        fd.append('ajax_add_device', '1');
+        fd.append(isEditing ? 'ajax_edit_device' : 'ajax_add_device', '1');
         fd.append('nam', PAGE_NAM);
+        if (isEditing) fd.append('stt', String(addDeviceStt));
         fd.append('tenthietbi', value('addDevTen'));
         fd.append('tenviettat', value('addDevKyHieu'));
         fd.append('somay', value('addDevSoMay'));
@@ -2253,7 +2404,11 @@ require_once __DIR__ . '/views/layouts/header.php';
             }))
             .then(data => {
                 if (data.success) {
-                    window.location.href = window.location.pathname + '?nam=' + PAGE_NAM + '&kehoach=&search=' + encodeURIComponent(data.somay);
+                    if (isEditing) {
+                        window.location.reload();
+                    } else {
+                        window.location.href = window.location.pathname + '?nam=' + PAGE_NAM + '&kehoach=&search=' + encodeURIComponent(data.somay);
+                    }
                 } else {
                     errEl.textContent = data.message || 'Lỗi không xác định';
                     errEl.style.display = 'block';

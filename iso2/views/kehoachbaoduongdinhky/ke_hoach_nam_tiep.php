@@ -10,8 +10,8 @@ $showNhomLoai = $showNhomLoai ?? false;
 $nhomLoaiOptions = $nhomLoaiOptions ?? [];
 $canAdd = $canEdit || hasPermission('kehoachbaoduong.create');
 $canEditDevice = $canEdit || hasPermission('thietbi.edit') || hasAdminAccount();
-$canDelete = ($_SESSION['username'] ?? '') === 'admin';
-$showActions = $canEditDevice || $canDelete;
+$canDelete = ($_SESSION['username'] ?? '') === 'admin' || $canEdit || $canAdd || hasAdminAccount();
+$showActions = $canEditDevice || $canDelete || $canAdd;
 $quarterColors = [1 => '#16a34a', 2 => '#ca8a04', 3 => '#ea580c', 4 => '#dc2626'];
 $formatDate = static function ($date): string {
     $date = trim((string)$date);
@@ -297,6 +297,13 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                                         <i class="fas fa-edit" aria-hidden="true"></i> Sửa
                                     </button>
                                 <?php endif; ?>
+                                <?php if ($canAdd): ?>
+                                    <button type="button" class="copy-plan-row text-blue-600 hover:text-blue-800 mr-2"
+                                            title="Copy dòng sang dòng mới"
+                                            aria-label="Copy dòng sang dòng mới">
+                                        <i class="fas fa-copy" aria-hidden="true"></i> Copy
+                                    </button>
+                                <?php endif; ?>
                                 <?php if ($canDelete && (int)($plan['id'] ?? 0) > 0): ?>
                                     <button type="button" class="delete-plan-row text-red-600 hover:text-red-800"
                                             data-plan-id="<?php echo (int)$plan['id']; ?>"
@@ -516,6 +523,37 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 button.disabled = false;
                 alert(error.message);
             }
+        });
+    });
+    row.querySelectorAll('.copy-plan-row').forEach(button => {
+        button.addEventListener('click', () => {
+            const newRow = document.getElementById('new-row');
+            if (!newRow) {
+                alert('Tài khoản không có quyền thêm dòng kế hoạch');
+                return;
+            }
+            document.getElementById('new-name').value = row.querySelector('.name-cell')?.childNodes[0]?.textContent.trim() || '';
+            document.getElementById('new-mamay').value = row.querySelector('.device-mamay')?.textContent.trim() || '';
+            document.getElementById('new-serial').value = row.querySelector('.sn-cell')?.textContent.trim() || '';
+            const nhomLoai = document.getElementById('new-nhomloai');
+            if (nhomLoai) {
+                const value = row.querySelector('.device-nhomloai')?.textContent.trim() || '';
+                if (value && !Array.from(nhomLoai.options).some(option => option.value === value)) {
+                    nhomLoai.add(new Option(value, value));
+                }
+                nhomLoai.value = value;
+            }
+            document.getElementById('new-year').value = row.querySelector('.device-year')?.textContent.trim() || '';
+            newRow.querySelectorAll('.q-btn').forEach(qButton => {
+                const source = row.querySelector('.q-btn[data-q="' + qButton.dataset.q + '"]');
+                setQuarterButton(qButton, source?.classList.contains('active') ? (source.dataset.mark || 'TO') : '');
+            });
+            newRow.querySelector('.new-chinh').value = row.querySelector('.unit-chinh')?.value || '';
+            newRow.querySelector('.new-phu').value = row.querySelector('.unit-phu')?.value || '';
+            document.getElementById('new-note').value = row.querySelector('.note-input')?.value || '';
+            newRow.style.display = '';
+            document.getElementById('new-name').focus();
+            document.getElementById('add-row-status').textContent = 'Đã copy dữ liệu dòng. Chỉnh sửa tên/SN nếu cần rồi bấm Lưu.';
         });
     });
 

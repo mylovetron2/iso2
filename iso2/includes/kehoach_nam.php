@@ -5,6 +5,18 @@ const KEHOACH_NAM_MIN = 2000;
 const KEHOACH_NAM_MAX = 2100;
 const KEHOACH_MAX_PLAN_MONTHS = 2;
 
+function kehoachEquipmentSearch(string $search): array
+{
+    $conditions = [];
+    $params = [];
+    foreach (['mavattu', 'tenthietbi', 'somay', 'chusohuu', 'tenviettat'] as $index => $column) {
+        $param = ':search' . ($index + 1);
+        $conditions[] = 't.' . $column . ' LIKE ' . $param;
+        $params[$param] = '%' . $search . '%';
+    }
+    return ['(' . implode(' OR ', $conditions) . ')', $params];
+}
+
 function kehoachPrintMonths(array $months): array
 {
     $result = [];

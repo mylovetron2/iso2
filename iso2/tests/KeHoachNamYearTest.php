@@ -7,6 +7,31 @@ use PHPUnit\Framework\TestCase;
 
 final class KeHoachNamYearTest extends TestCase
 {
+    public function testEquipmentSearchMatchesCodeAndExistingSearchFields(): void
+    {
+        if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+            $this->markTestSkipped('PDO SQLite is required.');
+        }
+
+        $db = new PDO('sqlite::memory:');
+        $db->exec('CREATE TABLE equipment (mavattu TEXT, tenthietbi TEXT, somay TEXT, chusohuu TEXT, tenviettat TEXT)');
+        $stmt = $db->prepare('INSERT INTO equipment VALUES (?, ?, ?, ?, ?)');
+        $stmt->execute(['MATERIAL-42', 'Pressure gauge', 'SERIAL-88', 'OWNER-X', 'WT-M-01']);
+        $stmt->execute(['OTHER', 'Other device', 'OTHER', 'OTHER', 'OTHER']);
+
+        foreach (['WT-M-01', 'M-01', '0', 'MATERIAL-42', 'Pressure', 'SERIAL-88', 'OWNER-X'] as $term) {
+            [$where, $params] = kehoachEquipmentSearch($term);
+            $query = $db->prepare('SELECT t.tenviettat FROM equipment t WHERE ' . $where);
+            $query->execute($params);
+            $this->assertSame(['WT-M-01'], $query->fetchAll(PDO::FETCH_COLUMN), $term);
+        }
+
+        [$where, $params] = kehoachEquipmentSearch("' OR 1=1 --");
+        $query = $db->prepare('SELECT t.tenviettat FROM equipment t WHERE ' . $where);
+        $query->execute($params);
+        $this->assertSame([], $query->fetchAll(PDO::FETCH_COLUMN));
+    }
+
     public function testPrintBoPhanLabelExpandsTeamCodes(): void
     {
         $this->assertSame('Đội Thử vỉa', kehoachPrintBoPhanLabel('TV'));

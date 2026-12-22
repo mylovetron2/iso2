@@ -1479,7 +1479,13 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
                 $this->db->rollBack();
                 $this->jsonResponse(['success' => false, 'message' => 'Không tìm thấy kế hoạch hoặc bạn không có quyền xóa'], 404);
             }
-            $plan = $this->consolidateSiblings($plan);
+            if (isset($this->protectedPlanIds([$plan])[ $planId ])) {
+                $this->db->rollBack();
+                $this->jsonResponse([
+                    'success' => false,
+                    'message' => 'Không thể xóa vì kế hoạch đã có chi tiết thực hiện hoặc hồ sơ liên quan',
+                ], 409);
+            }
 
             $detailStmt = $this->db->prepare(
                 'SELECT COUNT(*) FROM baoduong_dinhky_chitiet_iso WHERE kehoach_id = :id'

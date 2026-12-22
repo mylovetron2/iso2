@@ -51,10 +51,9 @@ $where = ['1=1'];
 $params = [];
 
 if ($search !== '') {
-    $where[] = "(t.mavattu LIKE :search OR t.tenthietbi LIKE :search2 OR t.somay LIKE :search3)";
-    $params[':search'] = "%$search%";
-    $params[':search2'] = "%$search%";
-    $params[':search3'] = "%$search%";
+    [$searchClause, $searchParams] = kehoachEquipmentSearch($search);
+    $where[] = $searchClause;
+    $params += $searchParams;
 }
 if ($loaitb === '1-5') {
     $where[] = "COALESCE(TRIM(t.loaitb), '') <> '6'";

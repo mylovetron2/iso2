@@ -32,10 +32,10 @@ $rows = [[
 require $argv[1];
 PHP;
         foreach ([
-            ['admin_role' => true, 'editor' => false, 'username' => 'other', 'edit' => 1, 'delete' => 0],
-            ['admin_role' => true, 'editor' => false, 'username' => 'other', 'device' => 0, 'edit' => 1, 'disabled' => 1, 'delete' => 0],
-            ['admin_role' => false, 'editor' => false, 'username' => 'sinhpd', 'session_role' => 'Admin', 'edit' => 1, 'delete' => 0, 'actions' => 1],
-            ['admin_role' => false, 'editor' => false, 'plan_editor' => true, 'username' => 'sinhpd', 'edit' => 1, 'delete' => 0, 'actions' => 1],
+            ['admin_role' => true, 'editor' => false, 'username' => 'other', 'edit' => 1, 'delete' => 1],
+            ['admin_role' => true, 'editor' => false, 'username' => 'other', 'device' => 0, 'edit' => 1, 'disabled' => 1, 'delete' => 1],
+            ['admin_role' => false, 'editor' => false, 'username' => 'sinhpd', 'session_role' => 'Admin', 'edit' => 1, 'delete' => 1, 'actions' => 1],
+            ['admin_role' => false, 'editor' => false, 'plan_editor' => true, 'username' => 'sinhpd', 'edit' => 1, 'delete' => 1, 'actions' => 1],
             ['admin_role' => false, 'editor' => true, 'username' => 'other', 'edit' => 1, 'delete' => 0],
             ['admin_role' => false, 'editor' => false, 'username' => 'admin', 'edit' => 0, 'delete' => 1],
             ['admin_role' => false, 'editor' => false, 'username' => 'other', 'edit' => 0, 'delete' => 0],
@@ -57,7 +57,7 @@ PHP;
             $xpath = new DOMXPath($dom);
             $headers = $xpath->query('//table[@id="plan-table"]/thead/tr/th');
             if ($case['admin_role'] || $case['editor'] || $case['delete'] || ($case['actions'] ?? 0)) {
-                self::assertSame('Thao tác', trim($headers->item(0)->textContent));
+                self::assertSame('Thao tác', trim($headers->item(0)->textContent), json_encode($case));
                 self::assertSame('Tên thiết bị', trim($headers->item(1)->textContent));
             } else {
                 self::assertSame('Tên thiết bị', trim($headers->item(0)->textContent));

@@ -9,6 +9,17 @@ require_once __DIR__ . '/../layouts/header.php';
             <i class="fas fa-box text-green-600 mr-2"></i> Nhận Hàng - <?php echo htmlspecialchars($phieu['ma_phieu']); ?>
         </h1>
 
+        <?php if (isset($_SESSION['error'])): ?>
+            <div role="alert" class="bg-red-100 border border-red-300 text-red-800 px-4 py-3 rounded mb-4">
+                <?php echo htmlspecialchars($_SESSION['error'], ENT_QUOTES, 'UTF-8'); unset($_SESSION['error']); ?>
+            </div>
+        <?php endif; ?>
+        <p class="text-sm text-gray-600 mb-4">
+            Vật tư có số lượng nhận lớn hơn 0 sẽ được cập nhật đơn giá trên phiếu và số hợp đồng.
+            Đơn giá trống hoặc bằng 0, và số hợp đồng trống trên phiếu, không ghi đè dữ liệu vật tư.
+            Nếu một vật tư xuất hiện nhiều dòng có giá khác nhau, dùng giá của dòng nhận cuối cùng.
+        </p>
+
         <form method="POST" action="phieudathang.php?action=receive">
             <input type="hidden" name="phieu_id" value="<?php echo $phieu['id']; ?>">
 
@@ -18,6 +29,7 @@ require_once __DIR__ . '/../layouts/header.php';
                         <tr>
                             <th class="border px-3 py-2">STT</th>
                             <th class="border px-3 py-2">Tên vật tư</th>
+                            <th class="border px-3 py-2 text-right">Đơn giá trên phiếu</th>
                             <th class="border px-3 py-2 text-center">Đã đặt</th>
                             <th class="border px-3 py-2 text-center">Đã nhận trước</th>
                             <th class="border px-3 py-2 text-center">Còn lại</th>
@@ -34,6 +46,7 @@ require_once __DIR__ . '/../layouts/header.php';
                                         <?php echo htmlspecialchars($item['ten_tiengviet']); ?>
                                         <input type="hidden" name="chi_tiet_id[]" value="<?php echo $item['id']; ?>">
                                     </td>
+                                    <td class="border px-3 py-2 text-right"><?php echo htmlspecialchars((string)($item['don_gia'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
                                     <td class="border px-3 py-2 text-center font-semibold"><?php echo $item['so_luong_dat']; ?></td>
                                     <td class="border px-3 py-2 text-center text-gray-600"><?php echo $item['so_luong_nhan']; ?></td>
                                     <td class="border px-3 py-2 text-center text-red-600 font-semibold"><?php echo $con_lai; ?></td>
@@ -50,6 +63,20 @@ require_once __DIR__ . '/../layouts/header.php';
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div>
+                    <label class="block text-sm font-medium mb-1">Nhà cung cấp</label>
+                    <input type="text" name="nha_cung_cap"
+                           value="<?php echo htmlspecialchars($phieu['nha_cung_cap'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                           class="w-full border rounded px-3 py-2"
+                           placeholder="Nhập nhà cung cấp (tùy chọn)">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium mb-1">Số hợp đồng NCC</label>
+                    <input type="text" name="so_hd_ncc"
+                           value="<?php echo htmlspecialchars($phieu['so_hd_ncc'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                           class="w-full border rounded px-3 py-2"
+                           placeholder="Nhập số hợp đồng (tùy chọn)">
+                </div>
                 <div>
                     <label class="block text-sm font-medium mb-1">Vị trí kho</label>
                     <input type="text" name="vi_tri_kho" 

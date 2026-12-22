@@ -11,6 +11,11 @@ require_once __DIR__ . '/../layouts/header.php';
                 <i class="fas fa-file-invoice text-blue-600 mr-2"></i> Phiếu Đặt Hàng
             </h1>
             <div class="flex gap-3">
+                <?php if (hasPermission('phieudathang.create')): ?>
+                <a href="create_phieu_nhap_hang.php" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded">
+                    <i class="fas fa-file-import mr-1"></i> Import Excel tạo phiếu đặt hàng
+                </a>
+                <?php endif; ?>
                 <a href="vattuthanhly.php" class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded">
                     <i class="fas fa-arrow-left mr-1"></i> Quay lại
                 </a>
@@ -25,6 +30,12 @@ require_once __DIR__ . '/../layouts/header.php';
     <?php if (isset($error)): ?>
         <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
             <?php echo htmlspecialchars($error); ?>
+        </div>
+    <?php endif; ?>
+
+    <?php if (isset($_SESSION['error'])): ?>
+        <div role="alert" class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
+            <?php echo htmlspecialchars($_SESSION['error'], ENT_QUOTES, 'UTF-8'); unset($_SESSION['error']); ?>
         </div>
     <?php endif; ?>
 

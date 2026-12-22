@@ -35,7 +35,7 @@
 <section>
   <h2 class="text-2xl font-semibold mb-2">1. Tổng quan</h2>
   <ul class="list-disc pl-6 mt-2 space-y-1">
-    <li><b>Danh mục thiết bị</b> lấy từ <code>thietbihckd_iso</code> (khoá <code>stt</code>); trang chạy theo <b>nhiều năm</b> qua tham số <code>nam</code> (mặc định là năm gần nhất đã có kế hoạch), hiển thị tất cả thiết bị kèm kế hoạch của năm đang chọn (<code>nam_kehoach</code>). Bảng vẫn tên <code>kehoach_kiemdinh_2026_iso</code> nhưng chứa mọi năm.</li>
+    <li><b>Danh mục thiết bị</b> lấy từ <code>thietbihckd_iso</code> (khoá <code>stt</code>), hiển thị loại thiết bị theo danh mục <code>loai_thietbi_iso</code>; trang chạy theo <b>nhiều năm</b> qua tham số <code>nam</code> (mặc định là năm gần nhất đã có kế hoạch), hiển thị thiết bị kèm kế hoạch của năm đang chọn (<code>nam_kehoach</code>). Bảng vẫn tên <code>kehoach_kiemdinh_2026_iso</code> nhưng chứa mọi năm.</li>
     <li><b>Trang cho Đội</b> (<code>kehoach_thietbi_doi.php</code>, quyền riêng <code>kehoach_kiemdinh_doi.view</code> cấp trong permissions_manager; dùng lại <code>kehoach_thietbi_2026.php</code> ở chế độ Đội): cùng bảng <code>kehoach_kiemdinh_2026_iso</code>, nhưng chỉ hiện và chỉ cho sửa thiết bị có <code>thietbihckd_iso.bophansh</code> thuộc đơn vị của người dùng (<code>users.madv</code>; TH/CNC/DVLTH gộp một nhóm; admin xem tất cả). Chỉ làm việc trên các năm admin đã tạo, không có nút tạo năm mới, không khoá/mở khoá; khi năm bị khoá thì chỉ xem. Máy chủ kiểm tra phạm vi bộ phận cho mọi thao tác lưu/xoá/tệp.</li>
     <li><b>Tạo dữ liệu năm mới</b> (<code>ajax_create_year</code>, quyền <code>kehoach_kiemdinh.edit</code>): chọn năm nguồn và năm đích; sao chép tháng kế hoạch + nơi thực hiện; thiết bị không có kế hoạch năm nguồn nhưng có hồ sơ kiểm định (<code>hosohckd_iso</code>, năm của <code>ngayhc</code>) thì lấy tối đa 2 tháng đã kiểm định đầu tiên làm kế hoạch. Thiết bị đã có kế hoạch ở năm đích được giữ nguyên. Logic nằm trong <code>includes/kehoach_nam.php</code>.</li>
     <li><b>Kế hoạch</b>: mỗi thiết bị có tối đa 1 dòng/năm trong <code>kehoach_kiemdinh_2026_iso</code> với tháng thực hiện đợt 1 (<code>thang_thuchien</code>), đợt 2 (<code>thang_dot2</code>) và <code>donvi_thuchien</code>. Mỗi lần lưu là <b>xoá kế hoạch cũ rồi chèn lại</b> trong transaction.</li>
@@ -124,7 +124,7 @@
   <table>
     <thead><tr><th style="width:22%">Bộ lọc (GET)</th><th>Tác dụng</th></tr></thead>
     <tbody>
-      <tr><td><code>search</code></td><td>Tìm theo <code>mavattu</code>, <code>tenthietbi</code>, <code>somay</code>, <code>chusohuu</code>; hiển thị tất cả, không phân trang.</td></tr>
+      <tr><td><code>search</code></td><td>Tìm theo <code>mavattu</code>, <code>tenthietbi</code>, <code>somay</code>, <code>chusohuu</code>, <code>tenviettat</code> (ký/mã hiệu); hiển thị tất cả, không phân trang.</td></tr>
       <tr><td><code>loaitb</code></td><td>Lọc loại thiết bị; giá trị <code>1-5</code> = loại khác '6'.</td></tr>
       <tr><td><code>bophansh</code></td><td>Lọc bộ phận sử dụng; <code>__dvl_tonghop__</code> = CNC, TH, DVLTH.</td></tr>
       <tr><td><code>hoso=co</code></td><td>Chỉ thiết bị đã có file đính kèm (<code>stt</code> lấy từ thư mục <code>KDHC2026</code>).</td></tr>

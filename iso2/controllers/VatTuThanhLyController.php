@@ -1131,7 +1131,8 @@ class VatTuThanhLyController
                     dactinhkt_tiengviet,
                     dvt_tiengnga,
                     dvt_tiengviet,
-                    soluong_conlai
+                    soluong_conlai,
+                    dongia
                 FROM vattu_thanh_ly_iso
                 WHERE stt IN ($placeholders)
                 ORDER BY FIELD(stt, " . implode(',', $ids) . ")
@@ -1164,6 +1165,42 @@ class VatTuThanhLyController
             if (empty($items)) {
                 header('Location: /iso2/vattuthanhly.php?error=no_items');
                 exit;
+            }
+
+            if (function_exists('hasPermission') && hasPermission('vattu.edit')) {
+                $db = getDBConnection();
+                $db->beginTransaction();
+                try {
+                    $stmtUpdatePrice = $db->prepare(
+                        'UPDATE vattu_thanh_ly_iso SET dongia = :dongia WHERE stt = :stt'
+                    );
+
+                    foreach ($items as $stt => $item) {
+                        if (!is_array($item) || !ctype_digit((string)$stt) || (int)$stt < 1) {
+                            throw new InvalidArgumentException('Dữ liệu vật tư không hợp lệ.');
+                        }
+
+                        $price = $item['dongia'] ?? '';
+                        if ($price === '') {
+                            continue;
+                        }
+                        if (!is_numeric($price) || !is_finite((float)$price) || (float)$price < 0) {
+                            throw new InvalidArgumentException('Đơn giá không hợp lệ.');
+                        }
+
+                        $stmtUpdatePrice->execute([
+                            ':dongia' => $price,
+                            ':stt' => (int)$stt,
+                        ]);
+                    }
+
+                    $db->commit();
+                } catch (Throwable $e) {
+                    if ($db->inTransaction()) {
+                        $db->rollBack();
+                    }
+                    throw $e;
+                }
             }
             
             // Tạo file Excel
@@ -1200,6 +1237,7 @@ class VatTuThanhLyController
                 <th rowspan="2">Тех. Характеристики<br>(Đặc tính kỹ thuật)</th>
                 <th rowspan="2" class="center">Ед.изм<br>Đơn vị tính</th>
                 <th rowspan="2" class="center">Объем<br>(Số lượng)</th>
+                <th rowspan="2" class="center">Цена за единицу<br>(Đơn giá VNĐ)</th>
                 <th rowspan="2">Примечание<br>(Ghi chú)</th>
             </tr>
             <tr class="header-row">
@@ -1216,6 +1254,7 @@ class VatTuThanhLyController
                 <th class="center">6</th>
                 <th class="center">7</th>
                 <th class="center">8</th>
+                <th class="center">9</th>
             </tr>
         </thead>
         <tbody>
@@ -1234,6 +1273,7 @@ class VatTuThanhLyController
                 <td><?= htmlspecialchars($dactinhkt) ?></td>
                 <td class="center"><?= htmlspecialchars($item['dvt_tiengviet'] ?? $item['dvt_tiengnga'] ?? '') ?></td>
                 <td class="center"><?= htmlspecialchars($item['soluong'] ?? '') ?></td>
+                <td class="center"><?= htmlspecialchars($item['dongia'] ?? '') ?></td>
                 <td><?= htmlspecialchars($item['ghichu'] ?? '') ?></td>
             </tr>
             <?php endforeach; ?>
