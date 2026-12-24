@@ -22,6 +22,7 @@ require_once __DIR__ . '/includes/permissions.php';
 requireAuth();
 
 if (!hasPermission('kehoach_kiemdinh.export')) {
+    if (isset($_GET['tam']) && $_GET['tam'] === '1') http_response_code(403);
     die('Không có quyền xuất file');
 }
 
@@ -43,6 +44,48 @@ $sortOrder = in_array($_GET['sort'] ?? '', ['default', 'doith', 'quarter', 'mava
     : 'default';
 $teamMode = !empty($_GET['doi']);
 
+$stagedExport = isset($_GET['tam']) && $_GET['tam'] === '1';
+if ($stagedExport) {
+    if (!$teamMode || $nam !== 2027 || !hasPermission('kehoach_kiemdinh_doi.view')) {
+        http_response_code(403);
+        exit('Không có quyền xuất kế hoạch tạm này.');
+    }
+    require_once __DIR__ . '/includes/kehoach_doi_tam.php';
+    $requestedUnit = keHoachDoiTamDonVi(null, is_string($bophansh) ? $bophansh : '');
+    $scope = null;
+    if (!hasAdminAccount()) {
+        $stmt = $db->prepare('SELECT madv FROM users WHERE stt = ? LIMIT 1');
+        $stmt->execute([$_SESSION['user_id']]);
+        $scope = kehoachTeamScope((string)($stmt->fetchColumn() ?: ''));
+    }
+    $unit = keHoachDoiTamDonVi($scope, is_string($bophansh) ? $bophansh : '');
+    if ($unit === null || $unit !== $requestedUnit) {
+        http_response_code(403);
+        exit('Không có quyền xuất kế hoạch tạm của bộ phận này.');
+    }
+    try {
+        $stagedPlan = keHoachDoiTamTai($db, $unit);
+    } catch (PDOException $e) {
+        error_log('Không xuất được kế hoạch tạm ' . $unit . ': ' . $e->getMessage());
+        http_response_code(500);
+        exit('Không tải được kế hoạch tạm. Vui lòng kiểm tra nhật ký lỗi.');
+    }
+    if ($stagedPlan['file'] === false) {
+        http_response_code(404);
+        exit('Chưa có kế hoạch tạm của bộ phận này.');
+    }
+    $groups = [];
+    $lastGroup = null;
+    foreach ($stagedPlan['rows'] as $row) {
+        $groupName = (string)($row['nhom'] ?? '');
+        if ($lastGroup !== $groupName || !$groups) {
+            $groups[] = ['name' => $groupName, 'items' => []];
+            $lastGroup = $groupName;
+        }
+        $groups[count($groups) - 1]['items'][] = $row;
+    }
+    $boPhanLabel = kehoachPrintBoPhanLabel($unit);
+} else {
 $where = ['1=1'];
 $params = [];
 
@@ -137,6 +180,7 @@ foreach ($allData as $item) {
 }
 
 $boPhanLabel = kehoachPrintBoPhanLabel($bophansh);
+}
 
 // Độ rộng cột (%): STT, Tên, Ký hiệu, Số máy, Hãng SX, Nơi thực hiện, mỗi tháng, Chủ sở hữu
 $colWidths = ['stt' => 5, 'ten' => 14.6, 'ky' => 9.3, 'somay' => 10.9, 'hang' => 9.1, 'noi' => 6.8, 'thang' => 3.03, 'chu' => 7.9];
@@ -242,27 +286,57 @@ header('Cache-Control: max-age=0');
             $groupIndex = 0;
             $roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV'];
             foreach ($groups as $loai => $items):
-                $name = isset($loaiOptions[$loai]) ? (string)$loaiOptions[$loai] : ('Loại ' . $loai);
-                $prefix = ($roman[$groupIndex++] ?? (string)$groupIndex) . '. ';
+                if ($stagedExport) {
+                    $name = $items['name'];
+                    $items = $items['items'];
+                    $prefix = '';
+                } else {
+                    $name = isset($loaiOptions[$loai]) ? (string)$loaiOptions[$loai] : ('Loại ' . $loai);
+                    $prefix = ($roman[$groupIndex++] ?? (string)$groupIndex) . '. ';
+                }
             ?>
+            <?php if ($name !== '' || !$stagedExport): ?>
             <tr>
-                <td colspan="19" class="group" bgcolor="#D3D3D3"><?= htmlspecialchars($prefix . $name) ?></td>
+                <td colspan="19" class="group" bgcolor="#D3D3D3"><?= nl2br(htmlspecialchars($prefix . $name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
             </tr>
+            <?php endif; ?>
             <?php
                 $displaySTT = 1;
                 foreach ($items as $item):
-                    $plannedMonths = kehoachPrintMonths(array_merge(
-                        !empty($item['thang_thuchien']) ? explode(',', $item['thang_thuchien']) : [],
-                        !empty($item['thang_dot2']) ? explode(',', $item['thang_dot2']) : []
-                    ));
+                    if ($stagedExport) {
+                        $plannedMonths = [];
+                        for ($m = 1; $m <= 12; $m++) {
+                            if ((int)$item['t' . $m] === 1) $plannedMonths[$m] = true;
+                        }
+                        $ten = (string)$item['ten_thietbi'];
+                        foreach (['ten_moi' => 'Tên mới OH', 'ghi_chu' => 'Ghi chú', 'ghi_chu_thang' => 'Ghi chú tháng'] as $key => $label) {
+                            if (trim((string)($item[$key] ?? '')) !== '') $ten .= "\n" . $label . ': ' . $item[$key];
+                        }
+                        $hang = (string)($item['hang_sx'] ?? '');
+                        if (trim((string)($item['nam_sx'] ?? '')) !== '') $hang .= "\nNăm SX: " . $item['nam_sx'];
+                    } else {
+                        $plannedMonths = kehoachPrintMonths(array_merge(
+                            !empty($item['thang_thuchien']) ? explode(',', $item['thang_thuchien']) : [],
+                            !empty($item['thang_dot2']) ? explode(',', $item['thang_dot2']) : []
+                        ));
+                    }
             ?>
             <tr>
+                <?php if ($stagedExport): ?>
+                <td><?= htmlspecialchars((string)($item['stt'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                <td><?= nl2br(htmlspecialchars($ten, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
+                <td><?= nl2br(htmlspecialchars((string)($item['ky_hieu'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
+                <td><?= nl2br(htmlspecialchars((string)($item['so_may'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
+                <td><?= nl2br(htmlspecialchars($hang, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
+                <td><?= nl2br(htmlspecialchars((string)($item['noi_thuc_hien'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
+                <?php else: ?>
                 <td><?= $displaySTT++ ?></td>
                 <td><?= htmlspecialchars((string)($item['tenthietbi'] ?? '')) ?></td>
                 <td><?= htmlspecialchars((string)($item['tenviettat'] ?? '')) ?></td>
                 <td><?= htmlspecialchars((string)($item['somay'] ?? '')) ?></td>
                 <td><?= htmlspecialchars((string)($item['hangsx'] ?? '')) ?></td>
                 <td><?= htmlspecialchars((string)($item['donvi_thuchien'] ?? '')) ?></td>
+                <?php endif; ?>
                 <?php for ($month = 1; $month <= 12; $month++): ?>
                     <?php if (isset($plannedMonths[$month])): ?>
                         <td class="plan" bgcolor="#D3D3D3" width="<?= $colWidths['thang'] ?>%">&nbsp;</td>
@@ -270,7 +344,7 @@ header('Cache-Control: max-age=0');
                         <td width="<?= $colWidths['thang'] ?>%">&nbsp;</td>
                     <?php endif; ?>
                 <?php endfor; ?>
-                <td><?= htmlspecialchars((string)($item['chusohuu'] ?? '')) ?></td>
+                <td><?= nl2br(htmlspecialchars((string)($item[$stagedExport ? 'chu_so_huu' : 'chusohuu'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
             </tr>
             <?php endforeach; ?>
             <?php endforeach; ?>

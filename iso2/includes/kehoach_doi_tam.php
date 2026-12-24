@@ -3,45 +3,73 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/kh_tam_hckd.php';
 
-function keHoachDoiKtktTamApDung(?array $teamScope, string $boPhanChon): bool
+/** Đơn vị dùng bảng tạm cho phạm vi đang xem; null = giữ trang danh mục chính. */
+function keHoachDoiTamDonVi(?array $teamScope, string $boPhanChon): ?string
 {
-    return $teamScope === null
-        ? strtoupper(trim($boPhanChon)) === 'KTKT'
-        : count($teamScope) === 1 && strtoupper(trim((string)$teamScope[0])) === 'KTKT';
+    $dvlth = ['ĐVLTH', 'DVLTH'];
+    if ($teamScope === null) {
+        $chon = mb_strtoupper(trim($boPhanChon), 'UTF-8');
+        if ($chon === 'KTKT') {
+            return 'KTKT';
+        }
+        return in_array($chon, [...$dvlth, '__DVL_TONGHOP__'], true) ? 'ĐVLTH' : null;
+    }
+    $scope = array_map(static fn($v): string => mb_strtoupper(trim((string)$v), 'UTF-8'), $teamScope);
+    if ($scope === ['KTKT']) {
+        return 'KTKT';
+    }
+    return array_intersect($scope, $dvlth) ? 'ĐVLTH' : null;
+}
+
+/** Cột thông tin thiết bị của từng đơn vị: tên cột => [nhãn, số byte tối đa]. */
+function keHoachDoiTamCot(string $donVi): array
+{
+    if ($donVi === 'KTKT') {
+        return ['ten_thietbi' => ['Tên thiết bị', 500], 'nhom' => ['Nhóm', 255], 'stt' => ['STT nguồn', 20],
+            'ky_hieu' => ['Ký/Mã hiệu', 255], 'so_may' => ['Số máy', 255], 'hang_sx' => ['Nước/Hãng SX', 255],
+            'ghi_chu' => ['Ghi chú', 65535]];
+    }
+    return ['ten_thietbi' => ['Tên thiết bị', 500], 'nhom' => ['Nhóm (mỗi cấp một dòng)', 255], 'stt' => ['STT nguồn', 20],
+        'ten_moi' => ['Đổi tên mới OH', 500], 'so_may' => ['Số S/N', 255], 'nam_sx' => ['Năm SX', 32],
+        'hang_sx' => ['Nước/Hãng SX', 255], 'ghi_chu' => ['Ghi chú', 65535], 'ghi_chu_thang' => ['Ghi chú tháng', 255]];
+}
+
+function keHoachDoiTamCotDong(string $donVi): array
+{
+    return array_merge(
+        ['id'],
+        array_keys(keHoachDoiTamCot($donVi)),
+        ['noi_thuc_hien'],
+        array_map(static fn(int $m): string => 't' . $m, range(1, 12)),
+        ['chu_so_huu']
+    );
 }
 
 /** @return array{file:array|false,rows:array} */
-function keHoachDoiKtktTamTai(PDO $db): array
+function keHoachDoiTamTai(PDO $db, string $donVi): array
 {
-    $file = khTamBanMoiNhat($db, 2027, 'KTKT');
+    $file = khTamBanMoiNhat($db, 2027, $donVi);
     if ($file === false) {
         return ['file' => false, 'rows' => []];
     }
-    $stmt = $db->prepare(
-        'SELECT id, stt, nhom, ten_thietbi, ky_hieu, so_may, hang_sx, noi_thuc_hien,
-                t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, chu_so_huu, ghi_chu
-         FROM kh_tam_hieuchuan WHERE file_id = ? ORDER BY dong_excel, id'
-    );
+    $stmt = $db->prepare('SELECT ' . implode(', ', keHoachDoiTamCotDong($donVi)) .
+        ' FROM kh_tam_hieuchuan WHERE file_id = ? ORDER BY dong_excel, id');
     $stmt->execute([(int)$file['id']]);
     return ['file' => $file, 'rows' => $stmt->fetchAll(PDO::FETCH_ASSOC)];
 }
 
-function keHoachDoiKtktTamDauDong(array $row): string
+function keHoachDoiTamDauDong(string $donVi, array $row): string
 {
-    $keys = array_merge(
-        ['id', 'stt', 'nhom', 'ten_thietbi', 'ky_hieu', 'so_may', 'hang_sx', 'noi_thuc_hien'],
-        array_map(static fn(int $m): string => 't' . $m, range(1, 12)),
-        ['chu_so_huu', 'ghi_chu']
-    );
-    return hash('sha256', serialize(array_map(static fn(string $key): string => (string)($row[$key] ?? ''), $keys)));
+    return hash('sha256', serialize(array_map(static fn(string $key): string => (string)($row[$key] ?? ''), keHoachDoiTamCotDong($donVi))));
 }
 
-function keHoachDoiKtktTamVanBan(array $input, string $key, int $maxLength, bool $required = false): string
+function keHoachDoiTamVanBan(array $input, string $key, int $maxLength, bool $required = false): string
 {
     if (!isset($input[$key]) || !is_string($input[$key])) {
         throw new InvalidArgumentException('Thiếu hoặc sai định dạng trường ' . $key . '.');
     }
-    $value = trim($input[$key]);
+    // Trình duyệt gửi xuống dòng trong textarea dạng CRLF, bảng tạm lưu LF.
+    $value = trim(str_replace("\r\n", "\n", $input[$key]));
     if (($required && $value === '') || strlen($value) > $maxLength || !mb_check_encoding($value, 'UTF-8')) {
         throw new InvalidArgumentException('Giá trị không hợp lệ hoặc quá dài: ' . $key . '.');
     }
@@ -52,7 +80,7 @@ function keHoachDoiKtktTamVanBan(array $input, string $key, int $maxLength, bool
  * Ghi trực tiếp bản đang hiển thị; không đụng tới danh mục hoặc phiên bản khác.
  * @return array{message:string,token?:string}
  */
-function keHoachDoiKtktTamGhi(PDO $db, ActivityLogger $logger, array $input): array
+function keHoachDoiTamGhi(PDO $db, ActivityLogger $logger, string $donVi, array $input): array
 {
     $action = $input['action'] ?? null;
     if (!is_string($action) || !in_array($action, ['plan', 'clear', 'edit', 'add'], true)) {
@@ -71,13 +99,13 @@ function keHoachDoiKtktTamGhi(PDO $db, ActivityLogger $logger, array $input): ar
     }
     $data = [];
     if ($action === 'edit' || $action === 'add') {
-        foreach (['stt' => 20, 'nhom' => 255, 'ten_thietbi' => 500, 'ky_hieu' => 255, 'so_may' => 255, 'hang_sx' => 255, 'ghi_chu' => 65535] as $key => $limit) {
-            $data[$key] = keHoachDoiKtktTamVanBan($input, $key, $limit, $key === 'ten_thietbi');
+        foreach (keHoachDoiTamCot($donVi) as $key => [, $limit]) {
+            $data[$key] = keHoachDoiTamVanBan($input, $key, $limit, $key === 'ten_thietbi');
         }
     }
     if ($action === 'plan' || $action === 'add') {
-        $data['noi_thuc_hien'] = keHoachDoiKtktTamVanBan($input, 'noi_thuc_hien', 255);
-        $data['chu_so_huu'] = keHoachDoiKtktTamVanBan($input, 'chu_so_huu', 100);
+        $data['noi_thuc_hien'] = keHoachDoiTamVanBan($input, 'noi_thuc_hien', 255);
+        $data['chu_so_huu'] = keHoachDoiTamVanBan($input, 'chu_so_huu', 100);
         $months = $input['months'] ?? [];
         if (!is_array($months)) {
             throw new InvalidArgumentException('Danh sách tháng không hợp lệ.');
@@ -101,8 +129,8 @@ function keHoachDoiKtktTamGhi(PDO $db, ActivityLogger $logger, array $input): ar
     try {
         $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
         $stmt = $db->prepare("SELECT id FROM kh_tam_file WHERE loai = 'HCKD' AND nam = 2027
-            AND don_vi = 'KTKT' AND trang_thai <> 'huy' ORDER BY phien_ban DESC LIMIT 1" . $lock);
-        $stmt->execute();
+            AND don_vi = ? AND trang_thai <> 'huy' ORDER BY phien_ban DESC LIMIT 1" . $lock);
+        $stmt->execute([$donVi]);
         if ((int)$stmt->fetchColumn() !== $fileId) {
             throw new DomainException('Phiên bản kế hoạch đã thay đổi. Hãy tải lại trang.');
         }
@@ -111,7 +139,7 @@ function keHoachDoiKtktTamGhi(PDO $db, ActivityLogger $logger, array $input): ar
             $stmt = $db->prepare('SELECT * FROM kh_tam_hieuchuan WHERE id = ? AND file_id = ?' . $lock);
             $stmt->execute([$rowId, $fileId]);
             $old = $stmt->fetch(PDO::FETCH_ASSOC);
-            if (!$old || !hash_equals(keHoachDoiKtktTamDauDong($old), $input['row_token'])) {
+            if (!$old || !hash_equals(keHoachDoiTamDauDong($donVi, $old), $input['row_token'])) {
                 throw new DomainException('Dòng này đã thay đổi hoặc không còn tồn tại. Hãy tải lại trang.');
             }
             $assignments = array_map(static fn(string $key): string => $key . ' = ?', array_keys($data));
@@ -134,7 +162,7 @@ function keHoachDoiKtktTamGhi(PDO $db, ActivityLogger $logger, array $input): ar
         }
         $logger->log('kh_tam_hieuchuan', $old ? 'UPDATE' : 'INSERT', $rowId, $old ?: null, $saved);
         $db->commit();
-        return ['message' => $action === 'clear' ? 'Đã xóa kế hoạch của thiết bị.' : 'Đã lưu dữ liệu tạm.', 'token' => keHoachDoiKtktTamDauDong($saved)];
+        return ['message' => $action === 'clear' ? 'Đã xóa kế hoạch của thiết bị.' : 'Đã lưu dữ liệu tạm.', 'token' => keHoachDoiTamDauDong($donVi, $saved)];
     } catch (Throwable $e) {
         if ($db->inTransaction()) {
             $db->rollBack();

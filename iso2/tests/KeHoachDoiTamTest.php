@@ -1,19 +1,22 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/../includes/kehoach_doi_ktkt_tam.php';
+require_once __DIR__ . '/../includes/kehoach_doi_tam.php';
 
 use PHPUnit\Framework\TestCase;
 
-final class KeHoachDoiKtktTamTest extends TestCase
+final class KeHoachDoiTamTest extends TestCase
 {
-    public function testScopeIsRestrictedToKtkt(): void
+    public function testTeamScopeSelectsStagedUnit(): void
     {
-        self::assertTrue(keHoachDoiKtktTamApDung(['KTKT'], ''));
-        self::assertTrue(keHoachDoiKtktTamApDung(null, ' ktkt '));
-        self::assertFalse(keHoachDoiKtktTamApDung(['TH', 'CNC', 'DVLTH'], 'KTKT'));
-        self::assertFalse(keHoachDoiKtktTamApDung(['TV'], 'KTKT'));
-        self::assertFalse(keHoachDoiKtktTamApDung(null, ''));
+        self::assertSame('KTKT', keHoachDoiTamDonVi(['KTKT'], 'ĐVLTH'));
+        self::assertSame('KTKT', keHoachDoiTamDonVi(null, ' ktkt '));
+        self::assertSame('ĐVLTH', keHoachDoiTamDonVi(['TH', 'CNC', 'DVLTH', 'ĐVLTH'], 'KTKT'));
+        foreach (['ĐVLTH', 'đvlth', 'DVLTH', '__dvl_tonghop__'] as $chon) {
+            self::assertSame('ĐVLTH', keHoachDoiTamDonVi(null, $chon));
+        }
+        self::assertNull(keHoachDoiTamDonVi(['TV'], 'KTKT'));
+        self::assertNull(keHoachDoiTamDonVi(null, ''));
     }
 
     public function testUsesLatestNonCancelledKtkt2027VersionAndAllMonths(): void
@@ -30,12 +33,12 @@ final class KeHoachDoiKtktTamTest extends TestCase
             INSERT INTO kh_tam_hieuchuan (id, file_id, dong_excel, ten_thietbi, t1, t6, t12) VALUES
                 (1, 1, 1, 'Bản cũ', 1, 0, 0), (2, 2, 2, 'Máy hai', 1, 1, 1),
                 (3, 2, 1, 'Máy một', 0, 1, 0), (4, 3, 1, 'Đã hủy', 1, 0, 0)");
-        $result = keHoachDoiKtktTamTai($db);
+        $result = keHoachDoiTamTai($db, 'KTKT');
         self::assertSame(2, (int)$result['file']['phien_ban']);
         self::assertSame(['Máy một', 'Máy hai'], array_column($result['rows'], 'ten_thietbi'));
         self::assertSame(['t1' => 1, 't6' => 1, 't12' => 1], array_map('intval', array_intersect_key($result['rows'][1], array_flip(['t1', 't6', 't12']))));
 
         $db->exec("DELETE FROM kh_tam_file WHERE don_vi = 'KTKT' AND nam = 2027 AND loai = 'HCKD'");
-        self::assertSame(['file' => false, 'rows' => []], keHoachDoiKtktTamTai($db));
+        self::assertSame(['file' => false, 'rows' => []], keHoachDoiTamTai($db, 'KTKT'));
     }
 }

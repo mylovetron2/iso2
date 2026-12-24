@@ -6,6 +6,17 @@ $yearOptions = array_unique(array_merge($planYears, [$nam]));
 rsort($yearOptions);
 $file = $keHoachTam['file'];
 $rows = $keHoachTam['rows'];
+$cot = keHoachDoiTamCot($donViTam);
+$cotBang = array_intersect_key($cot, array_flip(['ten_moi', 'ky_hieu', 'so_may', 'nam_sx', 'hang_sx']));
+$soCot = count($cotBang) + ($isLocked ? 17 : 18);
+$text = static fn($value): string => nl2br($escape($value), false);
+// Ô có xuống dòng phải dùng textarea, nếu không trình duyệt sẽ bỏ mất dấu xuống dòng khi lưu.
+$oNhap = static function (string $name, string $value, string $label, string $formId) use ($escape): string {
+    $attr = 'name="' . $name . '" form="' . $formId . '" aria-label="' . $label . '"';
+    return strpos($value, "\n") === false
+        ? '<input type="text" ' . $attr . ' value="' . $escape($value) . '">'
+        : '<textarea ' . $attr . ' rows="' . (substr_count($value, "\n") + 1) . '">' . $escape($value) . '</textarea>';
+};
 require __DIR__ . '/../layouts/header.php';
 ?>
 <style>
@@ -44,13 +55,15 @@ require __DIR__ . '/../layouts/header.php';
     .ktkt-table thead th { position: sticky; top: 0; z-index: 3; height: 32px; background: #1e40af; color: #fff; border-color: #3b5bbd; text-align: center; font-weight: 600; }
     .ktkt-table thead tr + tr th { top: 32px; width: 26px; min-width: 26px; padding: 2px; }
     .ktkt-table .ktkt-col-stt { position: sticky; left: 0; z-index: 1; width: 44px; min-width: 44px; text-align: center; }
-    .ktkt-table .ktkt-col-name { position: sticky; left: 44px; z-index: 1; min-width: 160px; max-width: 280px; font-weight: 600; box-shadow: 2px 0 4px rgba(15, 23, 42, .08); }
+    .ktkt-table .ktkt-col-name { position: sticky; left: 44px; z-index: 1; min-width: 130px; max-width: 280px; font-weight: 600; box-shadow: 2px 0 4px rgba(15, 23, 42, .08); }
     .ktkt-table thead .ktkt-col-stt, .ktkt-table thead .ktkt-col-name { z-index: 4; }
     .ktkt-table tbody tr.ktkt-group td { background: #dbeafe; color: #1e3a8a; font-weight: 700; padding: 7px 10px; }
+    .ktkt-table tbody tr.ktkt-subgroup td { background: #eff6ff; padding-left: 26px; font-weight: 600; }
     .ktkt-group span { position: sticky; left: 10px; }
-    .ktkt-table input[type=text] { width: 100%; min-width: 74px; border: 1px solid #e2e8f0; border-radius: 6px; padding: 3px 6px; background: transparent; }
-    .ktkt-table input[type=text]:hover { border-color: #94a3b8; }
-    .ktkt-table input[type=text]:focus { border-color: #2563eb; background: #fff; outline: 2px solid #bfdbfe; }
+    .ktkt-table input[type=text], .ktkt-table textarea { width: 100%; min-width: 58px; border: 1px solid #e2e8f0; border-radius: 6px; padding: 3px 6px; background: transparent; vertical-align: middle; }
+    .ktkt-table input[type=text]:hover, .ktkt-table textarea:hover { border-color: #94a3b8; }
+    .ktkt-table input[type=text]:focus, .ktkt-table textarea:focus { border-color: #2563eb; background: #fff; outline: 2px solid #bfdbfe; }
+    .ktkt-month-note { min-width: 100px; font-size: 12px; line-height: 1.3; font-style: italic; color: #92400e; }
 
     .ktkt-month { text-align: center; padding: 2px !important; }
     .ktkt-toggle { position: relative; display: inline-block; }
@@ -72,7 +85,7 @@ require __DIR__ . '/../layouts/header.php';
     .ktkt-dialog::backdrop { background: rgba(15, 23, 42, .5); }
     .ktkt-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; margin: 14px 0; }
     .ktkt-dialog label { display: block; font-size: 13px; font-weight: 600; color: #475569; }
-    .ktkt-dialog input:not([type=hidden]) { display: block; width: 100%; margin-top: 3px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 10px; font-weight: 400; color: #0f172a; }
+    .ktkt-dialog input:not([type=hidden]), .ktkt-dialog textarea { display: block; width: 100%; margin-top: 3px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 10px; font-weight: 400; color: #0f172a; }
     .ktkt-wide { grid-column: 1 / -1; }
     .ktkt-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
     #ktkt-dialog-error { color: #b91c1c; font-size: 14px; margin-bottom: 8px; }
@@ -102,7 +115,8 @@ require __DIR__ . '/../layouts/header.php';
         .ktkt-table tbody td { background: #fff !important; }
         .ktkt-table tbody tr.ktkt-group td { background: #eee !important; color: #000; }
         .ktkt-table tbody td.ktkt-month-on { background: #d3d3d3 !important; }
-        .ktkt-table input[type=text] { border: 0; min-width: 0; padding: 0; }
+        .ktkt-table input[type=text], .ktkt-table textarea { border: 0; min-width: 0; padding: 0; resize: none; }
+        .ktkt-month-note { min-width: 0; font-size: inherit; color: #000; }
         .ktkt-toggle, .ktkt-tick { display: none; }
         .ktkt-table td, .ktkt-table th { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
         .ktkt-table tr { break-inside: avoid; }
@@ -111,7 +125,7 @@ require __DIR__ . '/../layouts/header.php';
     .ktkt-hidden { display: none; }
 </style>
 <div class="ktkt-card">
-    <h1 class="ktkt-title">Kế hoạch kiểm định của Đội KTKT năm 2027</h1>
+    <h1 class="ktkt-title">Kế hoạch kiểm định của Đội <?= $escape($donViTam) ?> năm 2027</h1>
     <div class="ktkt-badges">
         <?php if ($file !== false): ?>
             <span class="ktkt-badge">Phiên bản <?= (int)$file['phien_ban'] ?></span>
@@ -138,7 +152,7 @@ require __DIR__ . '/../layouts/header.php';
 
     <div class="ktkt-toolbar no-print">
         <form method="get">
-            <?php if ($teamScope === null): ?><input type="hidden" name="bophansh" value="KTKT"><?php endif; ?>
+            <?php if ($teamScope === null): ?><input type="hidden" name="bophansh" value="<?= $escape($donViTam) ?>"><?php endif; ?>
             <label for="ktkt-nam" class="sr-only">Năm kế hoạch</label>
             <select id="ktkt-nam" name="nam" onchange="this.form.submit()" class="ktkt-control">
                 <?php foreach ($yearOptions as $year): ?>
@@ -156,11 +170,14 @@ require __DIR__ . '/../layouts/header.php';
             <button type="button" id="ktkt-add" class="ktkt-button ktkt-primary"><i class="fas fa-plus" aria-hidden="true"></i> Thêm thiết bị</button>
             <button type="button" id="ktkt-save-all" class="ktkt-button ktkt-success"><i class="fas fa-save" aria-hidden="true"></i> Lưu các dòng đã sửa <span id="ktkt-dirty-count"></span></button>
         <?php endif; ?>
+        <?php if ($file !== false): ?>
+            <a id="ktkt-word" href="export_kehoach_2026_word.php?<?= $escape(http_build_query(['doi' => 1, 'tam' => 1, 'nam' => 2027, 'bophansh' => $donViTam])) ?>" class="ktkt-button" title="Xuất toàn bộ dữ liệu đã lưu"><i class="fas fa-file-word" aria-hidden="true"></i> Xuất Word</a>
+        <?php endif; ?>
         <button type="button" onclick="window.print()" class="ktkt-button"><i class="fas fa-print" aria-hidden="true"></i> In</button>
     </div>
 
     <?php if ($file === false): ?>
-        <p class="ktkt-empty" role="status">Chưa có kế hoạch tạm KTKT năm 2027. Vui lòng liên hệ quản trị viên để nhập dữ liệu.</p>
+        <p class="ktkt-empty" role="status">Chưa có kế hoạch tạm <?= $escape($donViTam) ?> năm 2027. Vui lòng liên hệ quản trị viên để nhập dữ liệu.</p>
     <?php else: ?>
         <?php if (!$isLocked): ?>
             <p class="no-print ktkt-status" id="ktkt-status" role="status" aria-live="polite"></p>
@@ -173,26 +190,34 @@ require __DIR__ . '/../layouts/header.php';
                     <thead>
                         <tr>
                             <th rowspan="2" class="ktkt-col-stt">STT</th><th rowspan="2" class="ktkt-col-name">Tên thiết bị, mẫu chuẩn/vật chuẩn</th>
-                            <th rowspan="2">Ký/Mã hiệu</th><th rowspan="2">Số máy</th><th rowspan="2">Nước/Hãng SX</th>
+                            <?php foreach ($cotBang as [$label]): ?><th rowspan="2"><?= $escape($label) ?></th><?php endforeach; ?>
                             <th rowspan="2">Nơi thực hiện</th><th colspan="12">Tháng</th><th rowspan="2">Chủ sở hữu</th>
                             <th rowspan="2">Ghi chú</th><?php if (!$isLocked): ?><th class="no-print ktkt-col-actions" rowspan="2">Thao tác</th><?php endif; ?>
                         </tr>
                         <tr><?php for ($month = 1; $month <= 12; $month++): ?><th><?= $month ?></th><?php endfor; ?></tr>
                     </thead>
                     <tbody>
-                        <?php $group = null; foreach ($rows as $row): $rowId = (int)$row['id']; $formId = 'ktkt-row-' . $rowId; ?>
-                            <?php if ($row['nhom'] !== $group): $group = $row['nhom']; ?>
-                                <tr class="ktkt-group"><td colspan="<?= $isLocked ? 20 : 21 ?>"><span><?= $escape($group) ?></span></td></tr>
-                            <?php endif; ?>
+                        <?php $truoc = null; foreach ($rows as $row): $rowId = (int)$row['id']; $formId = 'ktkt-row-' . $rowId; ?>
+                            <?php
+                            $nhom = (string)$row['nhom'] === '' ? [] : explode("\n", (string)$row['nhom']);
+                            if ($nhom !== $truoc):
+                                $chung = 0;
+                                while (isset($nhom[$chung], $truoc[$chung]) && $nhom[$chung] === $truoc[$chung]) $chung++;
+                                // Quay về nhóm cấp trên thì in lại tiêu đề của cấp đó.
+                                if ($chung === count($nhom) && $chung > 0) $chung--;
+                                if ($nhom === [] && $truoc !== null): ?>
+                                    <tr class="ktkt-group" data-level="0"><td colspan="<?= $soCot ?>"><span>Chưa phân nhóm</span></td></tr>
+                                <?php endif;
+                                for ($cap = $chung; $cap < count($nhom); $cap++): ?>
+                                    <tr class="ktkt-group<?= $cap > 0 ? ' ktkt-subgroup' : '' ?>" data-level="<?= $cap ?>"><td colspan="<?= $soCot ?>"><span><?= $escape($nhom[$cap]) ?></span></td></tr>
+                                <?php endfor;
+                                $truoc = $nhom;
+                            endif; ?>
                             <tr data-row-id="<?= $rowId ?>">
-                                <td class="ktkt-col-stt"><?= $escape($row['stt']) ?></td><td class="ktkt-col-name"><?= $escape($row['ten_thietbi']) ?></td>
-                                <td><?= $escape($row['ky_hieu']) ?></td><td><?= $escape($row['so_may']) ?></td><td><?= $escape($row['hang_sx']) ?></td>
+                                <td class="ktkt-col-stt"><?= $escape($row['stt']) ?></td><td class="ktkt-col-name"><?= $text($row['ten_thietbi']) ?></td>
+                                <?php foreach (array_keys($cotBang) as $key): ?><td><?= $text($row[$key]) ?></td><?php endforeach; ?>
                                 <td>
-                                    <?php if ($isLocked): ?>
-                                        <?= $escape($row['noi_thuc_hien']) ?>
-                                    <?php else: ?>
-                                        <input type="text" name="noi_thuc_hien" form="<?= $formId ?>" value="<?= $escape($row['noi_thuc_hien']) ?>" aria-label="Nơi thực hiện">
-                                    <?php endif; ?>
+                                    <?= $isLocked ? $text($row['noi_thuc_hien']) : $oNhap('noi_thuc_hien', (string)$row['noi_thuc_hien'], 'Nơi thực hiện', $formId) ?>
                                 </td>
                                 <?php for ($month = 1; $month <= 12; $month++): $planned = (int)$row['t' . $month] === 1; ?>
                                     <td class="ktkt-month<?= $planned ? ' ktkt-month-on' : '' ?>">
@@ -207,26 +232,27 @@ require __DIR__ . '/../layouts/header.php';
                                     </td>
                                 <?php endfor; ?>
                                 <td>
-                                    <?php if ($isLocked): ?>
-                                        <?= $escape($row['chu_so_huu']) ?>
-                                    <?php else: ?>
-                                        <input type="text" name="chu_so_huu" form="<?= $formId ?>" value="<?= $escape($row['chu_so_huu']) ?>" aria-label="Chủ sở hữu">
+                                    <?= $isLocked ? $text($row['chu_so_huu']) : $oNhap('chu_so_huu', (string)$row['chu_so_huu'], 'Chủ sở hữu', $formId) ?>
+                                </td>
+                                <td>
+                                    <?= $text($row['ghi_chu']) ?>
+                                    <?php if (($row['ghi_chu_thang'] ?? '') !== ''): ?>
+                                        <div class="ktkt-month-note" title="Nội dung ghi ở các cột tháng"><?= $text($row['ghi_chu_thang']) ?></div>
                                     <?php endif; ?>
                                 </td>
-                                <td><?= $escape($row['ghi_chu']) ?></td>
                                 <?php if (!$isLocked): ?>
                                     <td class="no-print ktkt-actions">
                                         <form id="<?= $formId ?>" class="ktkt-row-form" method="post">
-                                            <input type="hidden" name="csrf" value="<?= $escape($ktktCsrf) ?>">
+                                            <input type="hidden" name="csrf" value="<?= $escape($tamCsrf) ?>">
                                             <input type="hidden" name="nam" value="2027">
                                             <input type="hidden" name="file_id" value="<?= (int)$file['id'] ?>">
                                             <input type="hidden" name="row_id" value="<?= $rowId ?>">
-                                            <input type="hidden" name="row_token" value="<?= $escape(keHoachDoiKtktTamDauDong($row)) ?>">
+                                            <input type="hidden" name="row_token" value="<?= $escape(keHoachDoiTamDauDong($donViTam, $row)) ?>">
                                             <input type="hidden" name="action" value="plan">
                                         </form>
                                         <button type="submit" form="<?= $formId ?>" class="ktkt-icon" style="background:#16a34a" title="Lưu" aria-label="Lưu"><i class="fas fa-save" aria-hidden="true"></i></button>
                                         <button type="button" class="ktkt-edit ktkt-icon" style="background:#0891b2" title="Sửa thiết bị" aria-label="Sửa thiết bị"
-                                            <?php foreach (['stt', 'nhom', 'ten_thietbi', 'ky_hieu', 'so_may', 'hang_sx', 'ghi_chu'] as $field): ?>
+                                            <?php foreach (array_keys($cot) as $field): ?>
                                                 data-<?= str_replace('_', '-', $field) ?>="<?= $escape($row[$field]) ?>"
                                             <?php endforeach; ?>><i class="fas fa-edit" aria-hidden="true"></i></button>
                                         <button type="button" class="ktkt-copy ktkt-icon" style="background:#64748b" title="Sao chép" aria-label="Sao chép"><i class="fas fa-copy" aria-hidden="true"></i></button>
@@ -242,19 +268,29 @@ require __DIR__ . '/../layouts/header.php';
             (() => {
                 const search = document.getElementById('ktkt-search');
                 const found = document.getElementById('ktkt-found');
-                const normalize = text => text.normalize('NFC').toLocaleLowerCase('vi');
+                const normalize = text => text.normalize('NFC').toLocaleLowerCase('vi').replace(/\s+/g, ' ');
                 search.addEventListener('input', () => {
                     const keyword = normalize(search.value.trim());
-                    let count = 0, group = null, groupCount = 0;
-                    const closeGroup = () => { if (group) group.classList.toggle('ktkt-hidden', !groupCount); };
+                    let count = 0;
+                    const groups = [];
                     document.querySelectorAll('.ktkt-table tbody tr').forEach(row => {
-                        if (row.classList.contains('ktkt-group')) { closeGroup(); group = row; groupCount = 0; return; }
-                        const text = [...row.cells].slice(0, 6).map(cell => cell.querySelector('input')?.value ?? cell.textContent.trim()).join(' ');
+                        if (row.classList.contains('ktkt-group')) {
+                            const level = Number(row.dataset.level);
+                            groups.length = level;
+                            groups[level] = row;
+                            row.classList.add('ktkt-hidden');
+                            return;
+                        }
+                        // Chỉ tìm trong các cột đứng trước cột tháng.
+                        const text = [...row.cells].slice(0, row.querySelector('.ktkt-month').cellIndex)
+                            .map(cell => cell.querySelector('input, textarea')?.value ?? cell.textContent.trim()).join(' ');
                         const match = normalize(text).includes(keyword);
                         row.classList.toggle('ktkt-hidden', !match);
-                        if (match) { count++; groupCount++; }
+                        if (match) {
+                            count++;
+                            groups.forEach(group => group?.classList.remove('ktkt-hidden'));
+                        }
                     });
-                    closeGroup();
                     found.textContent = keyword ? 'Tìm thấy ' + count + ' thiết bị' : '';
                 });
             })();
@@ -264,25 +300,23 @@ require __DIR__ . '/../layouts/header.php';
             <dialog id="ktkt-dialog" class="ktkt-dialog no-print">
                 <h2 id="ktkt-dialog-title" class="text-xl font-bold"></h2>
                 <form id="ktkt-device-form" method="post">
-                    <input type="hidden" name="csrf" value="<?= $escape($ktktCsrf) ?>">
+                    <input type="hidden" name="csrf" value="<?= $escape($tamCsrf) ?>">
                     <input type="hidden" name="nam" value="2027">
                     <input type="hidden" name="file_id" value="<?= (int)$file['id'] ?>">
                     <input type="hidden" name="row_id">
                     <input type="hidden" name="row_token">
                     <input type="hidden" name="action">
                     <div class="ktkt-fields">
-                        <label class="ktkt-wide">Tên thiết bị<input name="ten_thietbi" maxlength="500" required></label>
-                        <label class="ktkt-wide">Nhóm<input name="nhom" maxlength="255"></label>
-                        <label>STT nguồn<input name="stt" maxlength="20"></label>
-                        <label>Ký/Mã hiệu<input name="ky_hieu" maxlength="255"></label>
-                        <label>Số máy<input name="so_may" maxlength="255"></label>
-                        <label>Nước/Hãng SX<input name="hang_sx" maxlength="255"></label>
-                        <label class="ktkt-wide">Ghi chú<input name="ghi_chu" maxlength="65535"></label>
+                        <?php foreach ($cot as $name => [$label, $max]): ?>
+                            <label class="<?= in_array($name, ['ten_thietbi', 'ten_moi', 'nhom', 'ghi_chu', 'ghi_chu_thang'], true) ? 'ktkt-wide' : '' ?>"><?= $escape($label) ?>
+                                <textarea name="<?= $name ?>" maxlength="<?= $max ?>" rows="<?= in_array($name, ['ten_thietbi', 'nhom', 'so_may'], true) ? 2 : 1 ?>" <?= $name === 'ten_thietbi' ? 'required' : '' ?>></textarea>
+                            </label>
+                        <?php endforeach; ?>
                     </div>
                     <div id="ktkt-new-plan">
                         <div class="ktkt-fields">
                             <label>Nơi thực hiện<input name="noi_thuc_hien" maxlength="255"></label>
-                            <label>Chủ sở hữu<input name="chu_so_huu" maxlength="100" value="KTKT"></label>
+                            <label>Chủ sở hữu<input name="chu_so_huu" maxlength="100" value="<?= $escape($donViTam) ?>"></label>
                         </div>
                         <p class="ktkt-note">Thiết bị mới chưa có tháng kế hoạch; chọn tháng trong bảng sau khi thêm.</p>
                     </div>
@@ -301,6 +335,9 @@ require __DIR__ . '/../layouts/header.php';
                 let saving = false;
                 function message(text, error = false) { status.textContent = text; status.style.color = error ? '#b91c1c' : '#166534'; }
                 function showDirty() { document.getElementById('ktkt-dirty-count').textContent = dirty.size ? '(' + dirty.size + ')' : ''; }
+                document.getElementById('ktkt-word').addEventListener('click', event => {
+                    if ((dirty.size || saving) && !confirm('Word chỉ gồm dữ liệu đã lưu. Tiếp tục xuất?')) event.preventDefault();
+                });
                 async function send(data) {
                     const response = await fetch(window.location.href, { method: 'POST', body: data, credentials: 'same-origin' });
                     const result = await response.json();
@@ -310,7 +347,7 @@ require __DIR__ . '/../layouts/header.php';
                 async function saveRow(form, clear = false) {
                     const data = new FormData(form);
                     data.set('action', clear ? 'clear' : 'plan');
-                    const inputs = [...form.closest('tr').querySelectorAll('input[form="' + form.id + '"]')];
+                    const inputs = [...form.closest('tr').querySelectorAll('input[form="' + form.id + '"], textarea[form="' + form.id + '"]')];
                     inputs.forEach(input => { input.disabled = true; });
                     let result;
                     try { result = await send(data); }
@@ -330,7 +367,7 @@ require __DIR__ . '/../layouts/header.php';
                 }
                 forms.forEach(form => {
                     const row = form.closest('tr');
-                    row.querySelectorAll('input[form="' + form.id + '"]').forEach(input => {
+                    row.querySelectorAll('input[form="' + form.id + '"], textarea[form="' + form.id + '"]').forEach(input => {
                         input.addEventListener('input', () => {
                             dirty.add(form);
                             row.classList.add('ktkt-dirty');
@@ -364,7 +401,7 @@ require __DIR__ . '/../layouts/header.php';
                 });
                 const dialog = document.getElementById('ktkt-dialog');
                 const deviceForm = document.getElementById('ktkt-device-form');
-                const fields = ['stt', 'nhom', 'ten_thietbi', 'ky_hieu', 'so_may', 'hang_sx', 'ghi_chu'];
+                const fields = <?= json_encode(array_keys($cot)) ?>;
                 function openDevice(button, action) {
                     if (saving) return;
                     if (dirty.size) { message('Hãy lưu các dòng đã sửa trước khi sửa hoặc thêm thiết bị.', true); return; }

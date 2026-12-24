@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use PHPUnit\Framework\TestCase;
 
-final class KeHoachDoiKtktTamWebTest extends TestCase
+final class KeHoachDoiTamWebTest extends TestCase
 {
     private string $cgi;
     private string $bootstrap;
@@ -27,7 +27,10 @@ session_start();
 $_SESSION['user_id'] = 1;
 function requireAuth(): void {}
 function isLoggedIn(): bool { return false; }
-function hasPermission(string $permission): bool { return $permission === 'kehoach_kiemdinh_doi.view'; }
+function hasPermission(string $permission): bool {
+    return $permission === 'kehoach_kiemdinh_doi.view'
+        || ($permission === 'kehoach_kiemdinh.export' && getenv('KTKT_TEST_EXPORT') === '1');
+}
 function hasAdminAccount(): bool { return getenv('KTKT_TEST_ADMIN') === '1'; }
 function getDBConnection(bool $debug = false): PDO {
     return new PDO('sqlite:' . getenv('KTKT_TEST_DB'), null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
@@ -41,7 +44,8 @@ PHP);
             INSERT INTO kehoach_kiemdinh_2026_iso VALUES (2026);
             CREATE TABLE kh_tam_file (id INTEGER PRIMARY KEY, loai TEXT, nam INTEGER, don_vi TEXT, phien_ban INTEGER, trang_thai TEXT);
             CREATE TABLE kh_tam_hieuchuan (id INTEGER PRIMARY KEY, file_id INTEGER, dong_excel INTEGER, stt TEXT, nhom TEXT,
-                ten_thietbi TEXT, ky_hieu TEXT, so_may TEXT, hang_sx TEXT, noi_thuc_hien TEXT, $months, chu_so_huu TEXT, ghi_chu TEXT);
+                ten_thietbi TEXT, ky_hieu TEXT, so_may TEXT, hang_sx TEXT, noi_thuc_hien TEXT, $months, chu_so_huu TEXT, ghi_chu TEXT,
+                ten_moi TEXT, nam_sx TEXT, ghi_chu_thang TEXT);
             CREATE TABLE activity_logs (user_id INTEGER, username TEXT, table_name TEXT, action TEXT, record_id INTEGER,
                 old_data TEXT, new_data TEXT, ip_address TEXT, user_agent TEXT);
             INSERT INTO kh_tam_file VALUES (1, 'HCKD', 2027, 'KTKT', 1, 'nhap');
@@ -58,13 +62,14 @@ PHP);
         }
     }
 
-    private function request(string $method, string $query, array $data = [], bool $admin = false): string
+    private function request(string $method, string $query, array $data = [], bool $admin = false, string $page = 'kehoach_thietbi_doi.php', bool $canExport = true): string
     {
         $body = http_build_query($data);
-        $script = realpath(__DIR__ . '/../kehoach_thietbi_doi.php');
+        $script = realpath(__DIR__ . '/../' . $page);
         $env = getenv();
         $env['KTKT_TEST_SESSION'] = $this->sessionId;
         $env['KTKT_TEST_ADMIN'] = $admin ? '1' : '0';
+        $env['KTKT_TEST_EXPORT'] = $canExport ? '1' : '0';
         $env['KTKT_TEST_DB'] = $this->dbFile;
         $env['REDIRECT_STATUS'] = '1';
         $env['GATEWAY_INTERFACE'] = 'CGI/1.1';
@@ -74,7 +79,7 @@ PHP);
         $env['REQUEST_METHOD'] = $method;
         $env['QUERY_STRING'] = $query;
         $env['SCRIPT_FILENAME'] = $script;
-        $env['SCRIPT_NAME'] = '/kehoach_thietbi_doi.php';
+        $env['SCRIPT_NAME'] = '/' . $page;
         $env['DOCUMENT_ROOT'] = dirname($script);
         $env['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
         $env['CONTENT_LENGTH'] = (string)strlen($body);
@@ -172,6 +177,36 @@ PHP);
         self::assertStringContainsString('Status: 409', $this->request('POST', '', $new));
     }
 
+    public function testDvlthKeepsMultilineValuesAndGroupLevels(): void
+    {
+        $db = new PDO('sqlite:' . $this->dbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $db->exec("UPDATE users SET madv = 'TH';
+            INSERT INTO kh_tam_file VALUES (5, 'HCKD', 2027, 'ĐVLTH', 1, 'nhap');
+            INSERT INTO kh_tam_hieuchuan (id, file_id, dong_excel, stt, nhom, ten_thietbi, ten_moi, so_may, nam_sx, noi_thuc_hien, ghi_chu_thang, t3, chu_so_huu)
+                VALUES (10, 5, 1, '1.1', 'I. Cấp một\nCấp hai', 'Máy ĐVLTH', 'Tên OH', 'S1\nS2', '2011', 'Xưởng\nBiển', 'Khi có yêu cầu', 1, 'ĐVLTH')");
+
+        $html = $this->request('GET', 'nam=2027');
+        foreach (['Đội ĐVLTH năm 2027', 'Đổi tên mới OH', 'Năm SX', 'data-level="1"', "S1<br>\nS2", 'Khi có yêu cầu',
+            '<textarea name="noi_thuc_hien"'] as $expected) {
+            self::assertStringContainsString($expected, $html);
+        }
+        self::assertStringNotContainsString('&lt;Thiết bị&gt;', $html);
+
+        $document = new DOMDocument();
+        @$document->loadHTML('<?xml encoding="UTF-8">' . $html);
+        $value = static fn(string $name): string => (new DOMXPath($document))
+            ->query('//form[@id="ktkt-row-10"]/input[@name="' . $name . '"]')->item(0)->getAttribute('value');
+        $edit = ['nam' => 2027, 'csrf' => $value('csrf'), 'file_id' => 5, 'row_id' => 10, 'row_token' => $value('row_token'),
+            'action' => 'edit', 'stt' => '1.1', 'nhom' => "I. Cấp một\r\nCấp hai", 'ten_thietbi' => 'Máy đã sửa', 'ten_moi' => 'Tên OH',
+            'so_may' => "S1\r\nS3", 'nam_sx' => '2012', 'hang_sx' => 'VN', 'ghi_chu' => '', 'ghi_chu_thang' => 'Trước khi đi biển'];
+        self::assertStringContainsString('"success":true', $this->request('POST', '', $edit));
+
+        $row = $db->query('SELECT * FROM kh_tam_hieuchuan WHERE id = 10')->fetch(PDO::FETCH_ASSOC);
+        self::assertSame(["I. Cấp một\nCấp hai", "S1\nS3", "Xưởng\nBiển", 'Trước khi đi biển', '2012'],
+            [$row['nhom'], $row['so_may'], $row['noi_thuc_hien'], $row['ghi_chu_thang'], $row['nam_sx']]);
+        self::assertSame('<Thiết bị>', $db->query('SELECT ten_thietbi FROM kh_tam_hieuchuan WHERE id = 1')->fetchColumn());
+    }
+
     public function testOtherYearAndOtherTeamKeepExistingPostRoute(): void
     {
         $otherYear = $this->request('POST', '', ['nam' => 2026, 'ajax_toggle_lock' => 1]);
@@ -183,5 +218,43 @@ PHP);
         $otherTeam = $this->request('POST', 'bophansh=KTKT', ['nam' => 2027, 'ajax_toggle_lock' => 1]);
         self::assertStringNotContainsString('Status: 405', $otherTeam);
         self::assertStringContainsString('"success":false', $otherTeam);
+    }
+
+    public function testWordExportUsesStagedUnitAndPreservesMonthsAndNotes(): void
+    {
+        $page = 'export_kehoach_2026_word.php';
+        $query = 'doi=1&tam=1&nam=2027&bophansh=KTKT';
+        $html = $this->request('GET', 'nam=2027');
+        self::assertStringContainsString('Xuất Word', $html);
+        $word = $this->request('GET', $query, [], false, $page);
+        self::assertStringContainsString('Content-Type: application/vnd.ms-word', $word);
+        self::assertStringContainsString('BM.14.02', $word);
+        self::assertStringContainsString('&lt;Thiết bị&gt;', $word);
+        self::assertStringContainsString('I. Nhóm', $word);
+        self::assertSame(3, substr_count($word, 'class="plan" bgcolor="#D3D3D3"'));
+
+        $db = new PDO('sqlite:' . $this->dbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $db->exec("UPDATE users SET madv = 'TH';
+            INSERT INTO kh_tam_file VALUES (2, 'HCKD', 2027, 'ĐVLTH', 1, 'nhap');
+            INSERT INTO kh_tam_file VALUES (3, 'HCKD', 2027, 'ĐVLTH', 2, 'huy');
+            INSERT INTO kh_tam_hieuchuan (id, file_id, dong_excel, stt, nhom, ten_thietbi, ten_moi, so_may, nam_sx, ghi_chu_thang, t1, t6, t12)
+            VALUES (2, 2, 1, '1.1', 'I. Máy', 'Thiết bị ĐVLTH', 'Tên OH', '001', '2011', 'Khi cần', 1, 1, 1),
+                   (3, 3, 1, '1', 'Hủy', 'Bản hủy', '', '', '', '', 1, 0, 0)");
+        $dvlQuery = 'doi=1&tam=1&nam=2027&bophansh=DVLTH';
+        $word = $this->request('GET', $dvlQuery, [], false, $page);
+        foreach (['Thiết bị ĐVLTH', 'Tên mới OH: Tên OH', 'Năm SX: 2011', 'Ghi chú tháng: Khi cần', '001'] as $value) {
+            self::assertStringContainsString($value, $word);
+        }
+        self::assertStringNotContainsString('Bản hủy', $word);
+        self::assertStringNotContainsString('&lt;Thiết bị&gt;', $word);
+        self::assertSame(3, substr_count($word, 'class="plan" bgcolor="#D3D3D3"'));
+        self::assertStringContainsString('Status: 403', $this->request('GET', $query, [], false, $page));
+        self::assertStringContainsString('Thiết bị ĐVLTH', $this->request('GET', $dvlQuery, [], true, $page));
+        self::assertStringContainsString('Status: 403', $this->request('GET', 'doi=1&tam=1&nam=2026&bophansh=DVLTH', [], true, $page));
+        $denied = $this->request('GET', $dvlQuery, [], false, $page, false);
+        self::assertStringContainsString('Status: 403', $denied);
+        self::assertStringContainsString('Không có quyền xuất file', $denied);
+        $db->exec("DELETE FROM kh_tam_file WHERE don_vi = 'ĐVLTH'");
+        self::assertStringContainsString('Status: 404', $this->request('GET', $dvlQuery, [], false, $page));
     }
 }
