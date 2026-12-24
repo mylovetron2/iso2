@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/KeHoachBaoDuongDinhKyController.php';
+require_once __DIR__ . '/../includes/bddk_temp_match.php';
 
 /**
  * Lập kế hoạch bảo dưỡng định kỳ cho năm kế tiếp (2027),
@@ -173,7 +174,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
 
         $statement = $this->db->query(
-            "SELECT stt, so_serial FROM import_temp_bddk
+            "SELECT stt, so_serial, ten_thietbi FROM import_temp_bddk
              WHERE so_serial IS NOT NULL AND TRIM(so_serial) <> ''
              ORDER BY CASE WHEN stt IS NULL THEN 1 ELSE 0 END, stt ASC, id ASC"
         );
@@ -185,26 +186,10 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
      */
     private function sortRowsByTempOrder(array $rows, array $tempRows, bool $sortByTempOrder = true): array
     {
-        $sttsBySerial = [];
-        foreach ($tempRows as $tempRow) {
-            $key = strtoupper(trim((string)($tempRow['so_serial'] ?? '')));
-            if ($key !== '') {
-                $sttsBySerial[$key][] = $tempRow['stt'] ?? null;
-            }
-        }
-
+        $assignment = bddkTempAssign($rows, $tempRows);
         $indexed = [];
-        $occurrences = [];
         foreach ($rows as $index => $row) {
-            $serial = trim((string)($row['plan']['so_serial'] ?? ''));
-            if ($serial === '') {
-                $serial = trim((string)($row['ref']['so_serial'] ?? ''));
-            }
-            $key = strtoupper($serial);
-            $occurrence = $occurrences[$key] ?? 0;
-            $occurrences[$key] = $occurrence + 1;
-            $matchingStts = $sttsBySerial[$key] ?? [];
-            $row['temp_stt'] = $matchingStts[$occurrence] ?? null;
+            $row['temp_stt'] = isset($assignment[$index]) ? ($tempRows[$assignment[$index]]['stt'] ?? null) : null;
             $indexed[] = [
                 'index' => $index,
                 'row' => $row,
@@ -1156,11 +1141,11 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
      * Gộp các dòng kế hoạch của cùng một thiết bị (mỗi quí một dòng) thành một dòng có đủ các quí.
      * Dòng đại diện là dòng có id nhỏ nhất; merged_ids liệt kê mọi dòng đã gộp.
      */
-    private function mergeByDevice(array $plans, bool $isReference, array $protectedIds = []): array
+    private static function mergeByDevice(array $plans, bool $isReference, array $protectedIds = []): array
     {
         $groups = [];
         foreach ($plans as $plan) {
-            $key = isset($protectedIds[(int)$plan['id']]) ? 'plan:' . (int)$plan['id'] : $this->planKeys($plan)[0];
+            $key = isset($protectedIds[(int)$plan['id']]) ? 'plan:' . (int)$plan['id'] : self::planKeys($plan)[0];
             $groups[$key][] = $plan;
         }
 
@@ -1221,18 +1206,26 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
      */
     private function buildRows(string $search): array
     {
-        $refPlans = $this->mergeByDevice(
-            $this->loadHoSoExecutionInfo($this->fetchPlans(self::NAM_THAM_KHAO, $search)),
-            true
-        );
+        $refFetched = $this->loadHoSoExecutionInfo($this->fetchPlans(self::NAM_THAM_KHAO, $search));
         $targetFetched = $this->fetchPlans(self::NAM_KE_HOACH, $search);
-        $targetPlans = $this->mergeByDevice($targetFetched, false, $this->protectedPlanIds($targetFetched));
+        return self::pairRows($refFetched, $targetFetched, $this->protectedPlanIds($targetFetched));
+    }
+
+    /**
+     * Gộp và ghép các dòng kế hoạch hai năm đúng như danh sách; đồng bộ bảng tạm dùng chung hàm này.
+     *
+     * @return array<int, array{ref: ?array, plan: ?array}>
+     */
+    public static function pairRows(array $refFetched, array $targetFetched, array $protectedIds): array
+    {
+        $refPlans = self::mergeByDevice($refFetched, true);
+        $targetPlans = self::mergeByDevice($targetFetched, false, $protectedIds);
 
         $targetById = [];
         $idsByKey = [];
         foreach ($targetPlans as $target) {
             $targetById[(int)$target['id']] = $target;
-            foreach ($this->planKeys($target) as $key) {
+            foreach (self::planKeys($target) as $key) {
                 $idsByKey[$key][] = (int)$target['id'];
             }
         }
@@ -1241,7 +1234,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $rows = [];
         foreach ($refPlans as $ref) {
             $matchedId = null;
-            foreach ($this->planKeys($ref) as $key) {
+            foreach (self::planKeys($ref) as $key) {
                 foreach ($idsByKey[$key] ?? [] as $candidateId) {
                     if (!isset($used[$candidateId])) {
                         $matchedId = $candidateId;
@@ -1464,7 +1457,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
      *
      * @return string[]
      */
-    private function planKeys(array $plan): array
+    private static function planKeys(array $plan): array
     {
         $keys = [];
         if ((int)($plan['thietbi_id'] ?? 0) > 0) {

@@ -1,0 +1,41 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/../includes/kehoach_doi_ktkt_tam.php';
+
+use PHPUnit\Framework\TestCase;
+
+final class KeHoachDoiKtktTamTest extends TestCase
+{
+    public function testScopeIsRestrictedToKtkt(): void
+    {
+        self::assertTrue(keHoachDoiKtktTamApDung(['KTKT'], ''));
+        self::assertTrue(keHoachDoiKtktTamApDung(null, ' ktkt '));
+        self::assertFalse(keHoachDoiKtktTamApDung(['TH', 'CNC', 'DVLTH'], 'KTKT'));
+        self::assertFalse(keHoachDoiKtktTamApDung(['TV'], 'KTKT'));
+        self::assertFalse(keHoachDoiKtktTamApDung(null, ''));
+    }
+
+    public function testUsesLatestNonCancelledKtkt2027VersionAndAllMonths(): void
+    {
+        $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $months = implode(', ', array_map(static fn(int $m): string => "t$m INTEGER DEFAULT 0", range(1, 12)));
+        $db->exec("CREATE TABLE kh_tam_file (id INTEGER PRIMARY KEY, loai TEXT, nam INTEGER, don_vi TEXT, phien_ban INTEGER, trang_thai TEXT);
+            CREATE TABLE kh_tam_hieuchuan (id INTEGER PRIMARY KEY, file_id INTEGER, dong_excel INTEGER, stt TEXT, nhom TEXT,
+                ten_thietbi TEXT, ky_hieu TEXT, so_may TEXT, hang_sx TEXT, noi_thuc_hien TEXT, $months, chu_so_huu TEXT, ghi_chu TEXT);
+            INSERT INTO kh_tam_file VALUES
+                (1, 'HCKD', 2027, 'KTKT', 1, 'da_trinh_ky'), (2, 'HCKD', 2027, 'KTKT', 2, 'nhap'),
+                (3, 'HCKD', 2027, 'KTKT', 3, 'huy'), (4, 'HCKD', 2027, 'TV', 9, 'nhap'),
+                (5, 'BDDK', 2027, 'KTKT', 9, 'nhap'), (6, 'HCKD', 2026, 'KTKT', 9, 'nhap');
+            INSERT INTO kh_tam_hieuchuan (id, file_id, dong_excel, ten_thietbi, t1, t6, t12) VALUES
+                (1, 1, 1, 'Bản cũ', 1, 0, 0), (2, 2, 2, 'Máy hai', 1, 1, 1),
+                (3, 2, 1, 'Máy một', 0, 1, 0), (4, 3, 1, 'Đã hủy', 1, 0, 0)");
+        $result = keHoachDoiKtktTamTai($db);
+        self::assertSame(2, (int)$result['file']['phien_ban']);
+        self::assertSame(['Máy một', 'Máy hai'], array_column($result['rows'], 'ten_thietbi'));
+        self::assertSame(['t1' => 1, 't6' => 1, 't12' => 1], array_map('intval', array_intersect_key($result['rows'][1], array_flip(['t1', 't6', 't12']))));
+
+        $db->exec("DELETE FROM kh_tam_file WHERE don_vi = 'KTKT' AND nam = 2027 AND loai = 'HCKD'");
+        self::assertSame(['file' => false, 'rows' => []], keHoachDoiKtktTamTai($db));
+    }
+}

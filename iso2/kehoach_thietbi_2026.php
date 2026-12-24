@@ -34,9 +34,6 @@ $selfScript = basename($_SERVER['SCRIPT_NAME']);
 $teamScope = null; // null = không giới hạn theo bộ phận
 if ($teamMode) {
     $canEditYears = false;
-    if ($planYears && !in_array($nam, $planYears, true)) {
-        $nam = max($planYears);
-    }
     if (!hasAdminAccount()) {
         $stmtMadv = $db->prepare("SELECT madv FROM users WHERE stt = :stt LIMIT 1");
         $stmtMadv->execute([':stt' => $_SESSION['user_id'] ?? 0]);
@@ -54,6 +51,63 @@ if ($teamMode) {
             }
             exit;
         }
+    }
+    require_once __DIR__ . '/includes/kehoach_doi_ktkt_tam.php';
+    $boPhanChon = is_string($_GET['bophansh'] ?? null) ? trim($_GET['bophansh']) : '';
+    $ktktTam = keHoachDoiKtktTamApDung($teamScope, $boPhanChon);
+    if ($ktktTam && !in_array(2027, $planYears, true)) {
+        $planYears[] = 2027;
+    }
+    if ($planYears && !in_array($nam, $planYears, true)) {
+        $nam = max($planYears);
+    }
+    if ($ktktTam && $nam === 2027) {
+        $isLocked = file_exists(__DIR__ . '/kehoach_2027_lock.flag');
+        $ktktCsrf = $_SESSION['kehoach_ktkt_tam_csrf'] ??= bin2hex(random_bytes(32));
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            header('Content-Type: application/json; charset=UTF-8');
+            try {
+                if (!is_string($_POST['csrf'] ?? null) || !hash_equals($ktktCsrf, $_POST['csrf'])) {
+                    http_response_code(403);
+                    throw new RuntimeException('Phiên không hợp lệ, hãy tải lại trang.');
+                }
+                if ($isLocked) {
+                    http_response_code(403);
+                    throw new RuntimeException('Kế hoạch năm 2027 đang bị khóa.');
+                }
+                $result = keHoachDoiKtktTamGhi($db, $logger, $_POST);
+                echo json_encode(['success' => true] + $result, JSON_UNESCAPED_UNICODE);
+            } catch (InvalidArgumentException $e) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+            } catch (DomainException $e) {
+                http_response_code(409);
+                echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+            } catch (PDOException $e) {
+                error_log('Không lưu được kế hoạch tạm KTKT 2027: ' . $e->getMessage());
+                http_response_code(500);
+                echo json_encode(['success' => false, 'message' => 'Không lưu được dữ liệu tạm. Vui lòng xem nhật ký lỗi.'], JSON_UNESCAPED_UNICODE);
+            } catch (RuntimeException $e) {
+                if (http_response_code() < 400) http_response_code(500);
+                echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+            }
+            exit;
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+            http_response_code(405);
+            header('Allow: GET, POST');
+            exit;
+        }
+        try {
+            $keHoachTam = keHoachDoiKtktTamTai($db);
+        } catch (PDOException $e) {
+            error_log('Không tải được kế hoạch tạm KTKT 2027: ' . $e->getMessage());
+            http_response_code(500);
+            exit('Không tải được kế hoạch tạm KTKT 2027. Vui lòng kiểm tra bảng tạm và nhật ký lỗi.');
+        }
+        $title = 'Kế hoạch kiểm định Đội KTKT - Năm 2027';
+        require __DIR__ . '/views/kehoachthietbi/doi_ktkt_tam.php';
+        exit;
     }
 }
 

@@ -112,4 +112,30 @@ final class KeHoachNamTiepMergeQuartersTest extends TestCase
         self::assertSame(['SN-2', 'SN-1'], array_column(array_column($annotated, 'ref'), 'so_serial'));
         self::assertSame([27, 12], array_column($annotated, 'temp_stt'));
     }
+
+    public function testRepeatedSerialPrefersTheRowWithTheSameName(): void
+    {
+        $rows = [['ref' => null, 'plan' => ['so_serial' => '1002', 'ten_thietbi' => 'МТМ']]];
+        $annotated = $this->call('sortRowsByTempOrder', $rows, [
+            ['stt' => 10, 'so_serial' => '1002', 'ten_thietbi' => 'GR'],
+            ['stt' => 309, 'so_serial' => '1002', 'ten_thietbi' => 'мтм'],
+        ], false);
+
+        self::assertSame([309], array_column($annotated, 'temp_stt'));
+    }
+
+    public function testTemporarySttUsesPlanSerialBeforeReferenceSerial(): void
+    {
+        $rows = [
+            ['ref' => ['so_serial' => 'OLD'], 'plan' => ['so_serial' => ' new ']],
+            ['ref' => ['so_serial' => 'REF'], 'plan' => ['so_serial' => ' ']],
+        ];
+        $annotated = $this->call('sortRowsByTempOrder', $rows, [
+            ['stt' => 5, 'so_serial' => 'NEW'],
+            ['stt' => 5, 'so_serial' => 'REF'],
+            ['stt' => 7, 'so_serial' => 'OLD'],
+        ], false);
+
+        self::assertSame([5, 5], array_column($annotated, 'temp_stt'));
+    }
 }

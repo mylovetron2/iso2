@@ -173,6 +173,11 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 <i class="fas fa-plus mr-1"></i> Thêm dòng
             </button>
         <?php endif; ?>
+        <?php if (hasAdminAccount()): ?>
+        <a href="sync_bddk_th_2027.php" class="bg-green-700 hover:bg-green-800 text-white px-3 py-1 rounded text-sm">
+            <i class="fas fa-sync-alt mr-1"></i> Đồng bộ TH từ bảng tạm
+        </a>
+        <?php endif; ?>
         <a href="kehoachbaoduong2027.php?action=exportPdf&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>&bophan=<?php echo urlencode($boPhanFilter); ?>" target="_blank" rel="noopener"
            class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm">
             <i class="fas fa-file-pdf mr-1"></i> In PDF
