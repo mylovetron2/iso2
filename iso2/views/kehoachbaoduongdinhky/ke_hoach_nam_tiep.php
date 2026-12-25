@@ -192,22 +192,22 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
             <i class="fas fa-sync-alt mr-1"></i> Đồng bộ TH từ bảng tạm
         </button>
         <?php endif; ?>
-        <a href="kehoachbaoduong2027.php?action=exportPdf&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>&bophan=<?php echo urlencode($boPhanFilter); ?>" target="_blank" rel="noopener"
-           class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm">
+        <button type="button" disabled aria-disabled="true" title="Tạm thời đã vô hiệu hóa"
+                class="bg-gray-400 text-white px-3 py-1 rounded text-sm cursor-not-allowed opacity-60">
             <i class="fas fa-file-pdf mr-1"></i> In PDF
-        </a>
-        <a href="kehoachbaoduong2027.php?action=exportPdfMauMoi&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>&bophan=<?php echo urlencode($boPhanFilter); ?>" target="_blank" rel="noopener"
-           class="bg-red-700 hover:bg-red-800 text-white px-3 py-1 rounded text-sm">
+        </button>
+        <button type="button" disabled aria-disabled="true" title="Tạm thời đã vô hiệu hóa"
+                class="bg-gray-400 text-white px-3 py-1 rounded text-sm cursor-not-allowed opacity-60">
             <i class="fas fa-file-pdf mr-1"></i> In PDF mẫu 2
-        </a>
+        </button>
         <a href="kehoachbaoduong2027.php?action=exportWord&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>&bophan=<?php echo urlencode($boPhanFilter); ?>"
            class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1 rounded text-sm">
             <i class="fas fa-file-word mr-1"></i> In Word
         </a>
-        <a href="kehoachbaoduong2027.php?action=exportWordMauMoi&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>&bophan=<?php echo urlencode($boPhanFilter); ?>"
-           class="bg-blue-700 hover:bg-blue-800 text-white px-3 py-1 rounded text-sm">
+        <button type="button" disabled aria-disabled="true" title="Tạm thời đã vô hiệu hóa"
+                class="bg-gray-400 text-white px-3 py-1 rounded text-sm cursor-not-allowed opacity-60">
             <i class="fas fa-file-word mr-1"></i> In Word mẫu 2
-        </a>
+        </button>
         <?php if (!$canEdit): ?>
             <span class="text-red-600 font-semibold">Bạn chỉ có quyền xem.</span>
         <?php endif; ?>

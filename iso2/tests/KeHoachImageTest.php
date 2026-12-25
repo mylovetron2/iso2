@@ -23,6 +23,19 @@ final class KeHoachImageTest extends TestCase
         $this->assertStringContainsString("error_log('Plan image upload: '", $upload);
     }
 
+    public function testTeamModeDisablesExcelExportWithoutRemovingRegularExport(): void
+    {
+        $page = file_get_contents(__DIR__ . '/../kehoach_thietbi_2026.php');
+        $start = strpos($page, '<?php if ($teamMode): ?>', strpos($page, '<button type="submit">Lọc</button>'));
+        $this->assertNotFalse($start);
+        $end = strpos($page, '<?php endif; ?>', $start);
+        $this->assertNotFalse($end);
+        $excelActions = substr($page, $start, $end - $start);
+        $this->assertStringContainsString('<button type="button" disabled aria-disabled="true"', $excelActions);
+        $this->assertStringContainsString('Xuất Excel', $excelActions);
+        $this->assertStringContainsString('export_kehoach_2026_excel.php?', $excelActions);
+    }
+
     /**
      * @dataProvider imageCases
      */

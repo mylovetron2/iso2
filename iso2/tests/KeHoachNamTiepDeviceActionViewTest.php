@@ -77,9 +77,15 @@ PHP;
             self::assertSame($case['admin_role'] || $case['editor'] || $case['delete'] || ($case['actions'] ?? 0) ? 13 : 12, $xpath->query('//table[@id="plan-table"]/thead/tr/th')->length);
             self::assertSame(0, $xpath->query('//table[@id="plan-table"]/thead/tr/th[contains(., "Họ máy")]')->length);
             self::assertSame('1', trim($xpath->query('//*[@id="total-planned-devices"]')->item(0)->textContent));
-            self::assertSame(1, $xpath->query('//a[contains(@href, "action=exportPdfMauMoi")]')->length);
-            self::assertSame(1, $xpath->query('//a[contains(@href, "action=exportWordMauMoi")]')->length);
-            self::assertStringContainsString('search=', $xpath->query('//a[contains(@href, "action=exportWordMauMoi")]')->item(0)->getAttribute('href'));
+            $wordLink = $xpath->query('//*[@id="plan-actions"]/a[contains(@href, "action=exportWord&")]');
+            self::assertSame(1, $wordLink->length);
+            self::assertStringContainsString('search=', $wordLink->item(0)->getAttribute('href'));
+            self::assertStringContainsString('nhomloai=', $wordLink->item(0)->getAttribute('href'));
+            self::assertStringContainsString('bophan=', $wordLink->item(0)->getAttribute('href'));
+            foreach (['In PDF', 'In PDF mẫu 2', 'In Word mẫu 2'] as $label) {
+                self::assertSame(1, $xpath->query('//*[@id="plan-actions"]/button[@disabled and @aria-disabled="true" and normalize-space(.)="' . $label . '"]')->length);
+            }
+            self::assertSame(0, $xpath->query('//*[@id="plan-actions"]/a[contains(@href, "action=exportPdf") or contains(@href, "action=exportWordMauMoi")]')->length);
             self::assertSame(1, $xpath->query('//*[@id="plan-actions"]/following-sibling::div[@id="quarter-help"]')->length);
             $helpLines = $xpath->query('//*[@id="quarter-help"]/p');
             self::assertSame(3, $helpLines->length);

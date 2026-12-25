@@ -29,6 +29,18 @@ function kehoachPrintMonths(array $months): array
     return $result;
 }
 
+function kehoachPrintThreeMonthWindows(array $months): array
+{
+    $result = [];
+    foreach (kehoachPrintMonths($months) as $month => $_) {
+        for ($m = max(1, $month - 2); $m <= $month; $m++) {
+            $result[$m] = true;
+        }
+    }
+    ksort($result);
+    return $result;
+}
+
 // Danh sách bộ phận (thietbihckd_iso.bophansh, viết hoa) mà người dùng có madv này được lập kế hoạch.
 // TH, CNC và DVLTH (viết có dấu: ĐVLTH) đã gộp nên coi là một nhóm.
 function kehoachTeamScope(string $madv): array

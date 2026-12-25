@@ -831,8 +831,9 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     private function addOldWordFormDetails(\PhpOffice\PhpWord\Element\Section $section): void
     {
         $left = ['alignment' => 'left', 'spaceAfter' => 0, 'spaceBefore' => 0];
-        $section->addText('BM25.09', ['size' => 10], $left);
-        $section->addText('01/09/2026', ['size' => 10], $left);
+        $footer = $section->addFooter();
+        $footer->addText('BM25.09', ['size' => 10], $left);
+        $footer->addText('01/09/2026', ['size' => 10], $left);
     }
 
     /**
@@ -850,6 +851,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $border = ['borderSize' => 4, 'borderColor' => '000000', 'valign' => 'center'];
         $yellow = ['bgColor' => 'FFFF00'];
 
+        \PhpOffice\PhpWord\Settings::setOutputEscapingEnabled(true);
         $word = new \PhpOffice\PhpWord\PhpWord();
         $word->setDefaultFontName('Times New Roman');
         $word->setDefaultFontSize(12);
@@ -877,7 +879,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $cell = $approve->addCell(6578);
         $cell->addText('Phê duyệt', [], $center);
         $cell->addText('Giám đốc XN Địa Vật Lý GK', $bold, $center);
-        $cell->addTextBreak(5);
+        $cell->addTextBreak(2);
         $cell->addText(self::GIAM_DOC, $bold, $center);
         $section->addTextBreak(1);
 

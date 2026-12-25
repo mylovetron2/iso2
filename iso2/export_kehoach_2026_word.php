@@ -308,6 +308,7 @@ header('Cache-Control: max-age=0');
                         for ($m = 1; $m <= 12; $m++) {
                             if ((int)$item['t' . $m] === 1) $plannedMonths[$m] = true;
                         }
+                        $plannedMonths = kehoachPrintThreeMonthWindows(array_keys($plannedMonths));
                         $ten = (string)$item['ten_thietbi'];
                         foreach (['ten_moi' => 'Tên mới OH', 'ghi_chu' => 'Ghi chú', 'ghi_chu_thang' => 'Ghi chú tháng'] as $key => $label) {
                             if (trim((string)($item[$key] ?? '')) !== '') $ten .= "\n" . $label . ': ' . $item[$key];
@@ -319,6 +320,9 @@ header('Cache-Control: max-age=0');
                             !empty($item['thang_thuchien']) ? explode(',', $item['thang_thuchien']) : [],
                             !empty($item['thang_dot2']) ? explode(',', $item['thang_dot2']) : []
                         ));
+                        if ($teamMode) {
+                            $plannedMonths = kehoachPrintThreeMonthWindows(array_keys($plannedMonths));
+                        }
                     }
             ?>
             <tr>
@@ -380,6 +384,17 @@ header('Cache-Control: max-age=0');
             </td>
         </tr>
     </table>
+    <?php if ($teamMode): ?>
+    <p style="font-size: 12pt; line-height: 72pt;">&nbsp;</p>
+    <table class="plain" style="page-break-inside: avoid;">
+        <tr>
+            <td style="width: 6%; text-align: left; vertical-align: top;"><u>VISA:</u></td>
+            <td style="width: 35%; text-align: left; vertical-align: top;">
+                <b>Xưởng SCTB ĐVL</b><br>(Ký, ghi rõ họ tên)
+            </td>
+        </tr>
+    </table>
+    <?php endif; ?>
     <table id="hrdftrtbl" border="0" cellspacing="0" cellpadding="0">
         <tr><td>
             <div style="mso-element:footer" id="f1">

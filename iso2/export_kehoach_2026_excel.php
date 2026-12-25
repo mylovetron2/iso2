@@ -218,68 +218,17 @@ foreach ($allData as $item) {
     $sheet->setCellValue('E' . $row, $item['hangsx'] ?? '');
     $sheet->setCellValue('F' . $row, $item['donvi_thuchien'] ?? '');
     
-    // Tô màu cho các tháng kế hoạch
-    // Logic giống Word: tháng kế hoạch là tháng cuối
-    $selectedMonths = !empty($item['thang_thuchien']) ? explode(',', $item['thang_thuchien']) : [];
-    $selectedMonths2 = !empty($item['thang_dot2']) ? explode(',', $item['thang_dot2']) : [];
+    // Tô màu từng đợt, với tháng kế hoạch là tháng cuối của cụm.
+    $selectedMonths = kehoachPrintThreeMonthWindows(!empty($item['thang_thuchien']) ? explode(',', $item['thang_thuchien']) : []);
+    $selectedMonths2 = kehoachPrintThreeMonthWindows(!empty($item['thang_dot2']) ? explode(',', $item['thang_dot2']) : []);
     
     // Duyệt qua từng tháng từ 1-12
     for ($month = 1; $month <= 12; $month++) {
         $colIndex = ord('F') + $month; // G=1, H=2, ... R=12
         $colLetter = chr($colIndex);
         
-        $isGreen = false;
-        $isOrange = false;
-        
-        // Kiểm tra đợt 1 (blue)
-        foreach ($selectedMonths as $selectedMonth) {
-            $selectedMonth = (int)trim($selectedMonth);
-            if ($selectedMonth >= 1 && $selectedMonth <= 12) {
-                // Tháng kế hoạch là tháng cuối
-                if ($selectedMonth == 1) {
-                    $startMonth = 1;
-                    $endMonth = 1;
-                } elseif ($selectedMonth == 2) {
-                    $startMonth = 1;
-                    $endMonth = 2;
-                } else {
-                    $startMonth = $selectedMonth - 2;
-                    $endMonth = $selectedMonth;
-                }
-                
-                // Kiểm tra nếu tháng hiện tại nằm trong khoảng
-                if ($month >= $startMonth && $month <= $endMonth) {
-                    $isGreen = true;
-                    break;
-                }
-            }
-        }
-        
-        // Kiểm tra đợt 2 (orange) - chỉ tô cam nếu chưa tô xanh
-        if (!$isGreen) {
-            foreach ($selectedMonths2 as $selectedMonth2) {
-                $selectedMonth2 = (int)trim($selectedMonth2);
-                if ($selectedMonth2 >= 1 && $selectedMonth2 <= 12) {
-                    // Tháng kế hoạch là tháng cuối
-                    if ($selectedMonth2 == 1) {
-                        $startMonth = 1;
-                        $endMonth = 1;
-                    } elseif ($selectedMonth2 == 2) {
-                        $startMonth = 1;
-                        $endMonth = 2;
-                    } else {
-                        $startMonth = $selectedMonth2 - 2;
-                        $endMonth = $selectedMonth2;
-                    }
-                    
-                    // Kiểm tra nếu tháng hiện tại nằm trong khoảng
-                    if ($month >= $startMonth && $month <= $endMonth) {
-                        $isOrange = true;
-                        break;
-                    }
-                }
-            }
-        }
+        $isGreen = isset($selectedMonths[$month]);
+        $isOrange = isset($selectedMonths2[$month]);
         
         // Áp dụng màu
         if ($isGreen) {

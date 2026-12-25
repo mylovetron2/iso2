@@ -53,6 +53,16 @@ final class KeHoachNamYearTest extends TestCase
         $this->assertSame([], kehoachPrintMonths([]));
     }
 
+    public function testThreeMonthPrintWindowsEndAtEachPlannedMonthWithinTheYear(): void
+    {
+        $this->assertSame([3 => true, 4 => true, 5 => true], kehoachPrintThreeMonthWindows(['5']));
+        $this->assertSame([1 => true], kehoachPrintThreeMonthWindows(['1']));
+        $this->assertSame([1 => true, 2 => true], kehoachPrintThreeMonthWindows(['2']));
+        $this->assertSame([3 => true, 4 => true, 5 => true, 6 => true, 10 => true, 11 => true, 12 => true],
+            kehoachPrintThreeMonthWindows(['5', '6', '12', '5', '0', '13', '']));
+        $this->assertSame([], kehoachPrintThreeMonthWindows([]));
+    }
+
     public function testPlannedDevicesKeepMonthsAndUnitAndInspectionFillsUnplannedDevices(): void
     {
         $plans = [

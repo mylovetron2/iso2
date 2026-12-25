@@ -223,7 +223,7 @@ PHP);
         self::assertStringContainsString('"success":false', $otherTeam);
     }
 
-    public function testWordExportUsesStagedUnitAndPreservesMonthsAndNotes(): void
+    public function testWordExportUsesStagedUnitAndPrintsMonthWindowsAndNotes(): void
     {
         $page = 'export_kehoach_2026_word.php';
         $query = 'doi=1&tam=1&nam=2027&bophansh=KTKT';
@@ -234,7 +234,24 @@ PHP);
         self::assertStringContainsString('BM.14.02', $word);
         self::assertStringContainsString('&lt;Thiết bị&gt;', $word);
         self::assertStringContainsString('I. Nhóm', $word);
-        self::assertSame(3, substr_count($word, 'class="plan" bgcolor="#D3D3D3"'));
+        $document = new DOMDocument();
+        @$document->loadHTML('<?xml encoding="UTF-8">' . $word);
+        $xpath = new DOMXPath($document);
+        $visaTable = $xpath->query('//table[contains(concat(" ", normalize-space(@class), " "), " plain ")]/tr[td[contains(., "VISA:") and following-sibling::td[contains(., "Xưởng SCTB ĐVL") and contains(., "Ký, ghi rõ họ tên")]]]');
+        self::assertSame(1, $visaTable->length);
+        $visaCells = $xpath->query('./td', $visaTable->item(0));
+        self::assertStringContainsString('width: 6%', $visaCells->item(0)->getAttribute('style'));
+        self::assertStringContainsString('<u>VISA:</u>', $document->saveHTML($visaCells->item(0)));
+        self::assertStringContainsString('width: 35%', $visaCells->item(1)->getAttribute('style'));
+        self::assertStringContainsString('text-align: left', $visaCells->item(1)->getAttribute('style'));
+        self::assertSame(1, $xpath->query('//table[@id="hrdftrtbl"]/preceding-sibling::table[1][contains(concat(" ", normalize-space(@class), " "), " plain ")]/tr/td[contains(., "VISA:")]')->length);
+        $monthCells = (new DOMXPath($document))->query('//tr[td[contains(., "Thiết bị")]]/td[position() >= 7 and position() <= 18]');
+        self::assertSame(12, $monthCells->length);
+        $markedMonths = [];
+        foreach ($monthCells as $index => $cell) {
+            if ($cell->getAttribute('class') === 'plan') $markedMonths[] = $index + 1;
+        }
+        self::assertSame([1, 4, 5, 6, 10, 11, 12], $markedMonths);
 
         $db = new PDO('sqlite:' . $this->dbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $db->exec("UPDATE users SET madv = 'TH';
@@ -250,7 +267,7 @@ PHP);
         }
         self::assertStringNotContainsString('Bản hủy', $word);
         self::assertStringNotContainsString('&lt;Thiết bị&gt;', $word);
-        self::assertSame(3, substr_count($word, 'class="plan" bgcolor="#D3D3D3"'));
+        self::assertSame(7, substr_count($word, 'class="plan" bgcolor="#D3D3D3"'));
         self::assertStringContainsString('Status: 403', $this->request('GET', $query, [], false, $page));
         self::assertStringContainsString('Thiết bị ĐVLTH', $this->request('GET', $dvlQuery, [], true, $page));
         self::assertStringContainsString('Status: 403', $this->request('GET', 'doi=1&tam=1&nam=2026&bophansh=DVLTH', [], true, $page));

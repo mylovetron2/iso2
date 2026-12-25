@@ -76,7 +76,7 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
         }
     }
 
-    public function testOldWordFormDetailsAppearInOrder(): void
+    public function testOldWordFormDetailsAppearInFooterInOrder(): void
     {
         $word = new \PhpOffice\PhpWord\PhpWord();
         $section = $word->addSection();
@@ -90,14 +90,72 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
             \PhpOffice\PhpWord\IOFactory::createWriter($word, 'Word2007')->save($path);
             $zip = new ZipArchive();
             self::assertTrue($zip->open($path));
-            $xml = $zip->getFromName('word/document.xml');
+            $documentXml = $zip->getFromName('word/document.xml');
+            $footerXml = $zip->getFromName('word/footer1.xml');
             $zip->close();
-            self::assertIsString($xml);
+            self::assertIsString($documentXml);
+            self::assertIsString($footerXml);
             $dom = new DOMDocument();
-            self::assertTrue($dom->loadXML($xml));
+            self::assertTrue($dom->loadXML($footerXml));
             $xpath = new DOMXPath($dom);
             $xpath->registerNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main');
             self::assertSame(1, $xpath->query('//w:p[w:r/w:t="BM25.09"]/following-sibling::w:p[1][w:r/w:t="01/09/2026"]')->length);
+            self::assertStringNotContainsString('BM25.09', $documentXml);
+            self::assertStringNotContainsString('01/09/2026', $documentXml);
+        } finally {
+            unlink($path);
+        }
+    }
+
+    public function testOldWordExportEscapesEquipmentData(): void
+    {
+        $controllerPath = var_export(realpath(__DIR__ . '/../controllers/KeHoachBaoDuongNamTiepController.php'), true);
+        $script = <<<'PHP'
+require CONTROLLER_PATH;
+class TestOldWordController extends KeHoachBaoDuongNamTiepController {
+    protected function buildPrintGroups(string $search, string $format): array {
+        return ['BƠM & MÁY' => [[
+            'ten' => 'Bơm A & B <C>', 'mavt' => '', 'serial' => 'S&1', 'year' => '2020',
+            'chinh' => 'KTKT', 'phu' => '', 'marks' => [1 => 'TO'], 'ghi_chu' => 'A < B',
+        ]]];
+    }
+}
+$controller = (new ReflectionClass(TestOldWordController::class))->newInstanceWithoutConstructor();
+$unit = (new ReflectionClass(KeHoachBaoDuongDinhKyController::class))->getProperty('userMadv');
+$unit->setAccessible(true);
+$unit->setValue($controller, 'KTKT');
+\PhpOffice\PhpWord\Settings::setOutputEscapingEnabled(false);
+$controller->exportKeHoachWord();
+PHP;
+        $script = str_replace('CONTROLLER_PATH', $controllerPath, $script);
+        $process = proc_open([PHP_BINARY, '-r', $script], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+        fclose($pipes[0]);
+        $output = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        $errors = stream_get_contents($pipes[2]);
+        fclose($pipes[2]);
+        self::assertSame(0, proc_close($process), $errors);
+        $path = tempnam(sys_get_temp_dir(), 'old-word-export-');
+        self::assertNotFalse($path);
+        try {
+            file_put_contents($path, $output);
+            $zip = new ZipArchive();
+            self::assertTrue($zip->open($path));
+            $xml = $zip->getFromName('word/document.xml');
+            $footerXml = $zip->getFromName('word/footer1.xml');
+            $zip->close();
+            self::assertIsString($xml);
+            self::assertIsString($footerXml);
+            $dom = new DOMDocument();
+            self::assertTrue($dom->loadXML($xml));
+            self::assertStringContainsString('Bơm A & B <C>', $dom->textContent);
+            self::assertStringContainsString('BƠM & MÁY', $dom->textContent);
+            self::assertStringContainsString('A < B', $dom->textContent);
+            $footerDom = new DOMDocument();
+            self::assertTrue($footerDom->loadXML($footerXml));
+            self::assertStringContainsString('BM25.09', $footerDom->textContent);
+            self::assertStringContainsString('01/09/2026', $footerDom->textContent);
         } finally {
             unlink($path);
         }

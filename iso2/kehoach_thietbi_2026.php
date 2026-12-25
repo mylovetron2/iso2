@@ -1416,10 +1416,17 @@ require_once __DIR__ . '/views/layouts/header.php';
             
             <button type="submit">Lọc</button>
             <a href="<?= $selfScript ?>?nam=<?= $nam ?>" style="padding: 8px 16px; background: #6c757d; color: white; text-decoration: none; border-radius: 4px;">Reset</a>
+            <?php if ($teamMode): ?>
+            <button type="button" disabled aria-disabled="true" title="Tạm thời đã vô hiệu hóa"
+                    style="padding: 8px 16px; background: #6c757d; color: white; border: none; border-radius: 4px; margin-left: auto; opacity: 0.5; cursor: not-allowed;">
+                📊 Xuất Excel
+            </button>
+            <?php else: ?>
             <a href="export_kehoach_2026_excel.php?<?= http_build_query(['nam' => $nam, 'search' => $search, 'loaitb' => $loaitb, 'bophansh' => $exportBophansh, 'kehoach' => $kehoachFilter, 'sort' => $sortOrder]) ?>" 
                style="padding: 8px 16px; background: #28a745; color: white; text-decoration: none; border-radius: 4px; margin-left: auto;">
                 📊 Xuất Excel
             </a>
+            <?php endif; ?>
             <a href="export_kehoach_2026_word.php?<?= http_build_query(['doi' => $teamMode ? 1 : 0, 'nam' => $nam, 'search' => $search, 'loaitb' => $loaitb, 'bophansh' => $exportBophansh, 'kehoach' => $kehoachFilter, 'sort' => $sortOrder]) ?>" 
                style="padding: 8px 16px; background: #007bff; color: white; text-decoration: none; border-radius: 4px;">
                 📝 Xuất Word
