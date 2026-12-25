@@ -8,7 +8,7 @@ require_once __DIR__ . '/../includes/kh_tam_baoduong_nam_tiep.php';
 /**
  * Lập kế hoạch bảo dưỡng định kỳ cho năm kế tiếp (2027),
  * lấy danh sách thiết bị và kết quả thực hiện năm 2026 làm tham khảo.
- * Đội KTKT / ĐVLTH và Ban PVT đã import Excel thì kế hoạch của đơn vị được đọc và sửa trong bảng tạm.
+ * Các đội KTKT / ĐVLTH / XSCTBĐVL và Ban PVT có dữ liệu import thì kế hoạch được đọc và sửa trong bảng tạm.
  */
 class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
 {
@@ -24,6 +24,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         if (!isset($_SESSION['kehoach_hoso_csrf'])) {
             $_SESSION['kehoach_hoso_csrf'] = bin2hex(random_bytes(32));
         }
+
         $namKeHoach = self::NAM_KE_HOACH;
         $namThamKhao = self::NAM_THAM_KHAO;
         $search = trim((string)($_GET['search'] ?? ''));
@@ -79,8 +80,14 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $boPhanFilter = $isAdmin ? trim((string)($_GET['bophan'] ?? '')) : '';
         $boPhanOptions = $isAdmin ? $this->collectBoPhan($rows) : [];
         if ($boPhanFilter !== '') {
-            $rows = $this->filterByBoPhan($rows, $boPhanFilter);
+            $rows = $this->filterByBoPhan($rows, khTamBdDoi($boPhanFilter) ?? $boPhanFilter);
         }
+        $isXsctBdvlView = in_array('XSCTBĐVL', $this->stagedTeamNames, true) && ($isAdmin
+            ? khTamBdDoi($boPhanFilter) === 'XSCTBĐVL'
+            : khTamBdDoi($this->getUserMadv()) === 'XSCTBĐVL');
+        $canImportXsctBdvl = !in_array('XSCTBĐVL', $this->stagedTeamNames, true)
+            && ($isAdmin || hasPermission('kehoachbaoduong.create'))
+            && ($isAdmin || khTamBdDoi($this->getUserMadv()) === 'XSCTBĐVL');
 
         $nhomLoaiFilter = $showNhomLoai ? trim((string)($_GET['nhomloai'] ?? '')) : '';
         $nhomLoaiFilterOptions = $showNhomLoai ? $this->collectNhomLoai($rows) : [];
@@ -133,6 +140,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
                     : $this->defaultQuarters($row['ref'])[$q];
                 $row['quarters'][$q] = $row['marks'][$q] !== '';
             }
+            $row['month_marks'] = $row['plan']['months'] ?? $this->expandQuarterMarksToMonths($row['marks']);
         }
         unset($row);
         return $rows;
@@ -332,7 +340,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             $rows = $this->withQuarterMarks($this->buildRows($search));
             $boPhanFilter = $this->isAdmin() ? trim((string)($_GET['bophan'] ?? '')) : '';
             if ($boPhanFilter !== '') {
-                $rows = $this->filterByBoPhan($rows, $boPhanFilter);
+                $rows = $this->filterByBoPhan($rows, khTamBdDoi($boPhanFilter) ?? $boPhanFilter);
             }
             $nhomLoaiFilter = trim((string)($_GET['nhomloai'] ?? ''));
             if ($nhomLoaiFilter !== '' && $this->hasNhomLoai()) {
@@ -365,7 +373,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
                 'chinh' => $this->unitLabel((string)($row['plan']['donvi_lam_chinh'] ?? $row['ref']['donvi_lam_chinh'] ?? '')),
                 'phu' => $this->unitLabel((string)($row['plan']['donvi_lam_phu'] ?? $row['ref']['donvi_lam_phu'] ?? '')),
                 'marks' => $row['marks'],
-                'months' => $this->expandQuarterMarksToMonths($row['marks']),
+                'months' => isset($row['plan']['months']) && is_array($row['plan']['months'])
+                    ? $row['plan']['months'] : $this->expandQuarterMarksToMonths($row['marks']),
                 'ghi_chu' => (string)($row['plan']['ghi_chu'] ?? $row['ref']['ghi_chu'] ?? ''),
             ];
         }
@@ -991,12 +1000,17 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         if ($madv === 'PVT') {
             return 'Ban Vật tư-Hậu cần';
         }
+        if (khTamBdDoi($madv) === 'XSCTBĐVL') {
+            $stmt = $this->db->prepare('SELECT tendv FROM donvi_iso WHERE TRIM(madv) IN (?, ?) LIMIT 1');
+            $stmt->execute(['XSCTBĐVL', 'XSCTBDVL']);
+            return trim((string)$stmt->fetchColumn()) ?: 'XSCTBĐVL';
+        }
         return in_array($madv, ['TH', 'CNC', 'DVLTH'], true) ? 'Đội Địa vật lý tổng hợp' : '';
     }
 
     private function monthlyPrintTeamName(): string
     {
-        $madv = $this->getUserMadv();
+        $madv = trim((string)($_GET['bophan'] ?? '')) ?: $this->getUserMadv();
         $name = $this->teamName();
         if ($name !== '') {
             return $name;
@@ -1004,8 +1018,11 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         if ($madv === '') {
             return '';
         }
-        $stmt = $this->db->prepare('SELECT tendv FROM donvi_iso WHERE TRIM(madv) = :madv LIMIT 1');
-        $stmt->execute([':madv' => $madv]);
+        $team = khTamBdDoi($madv);
+        $codes = $team === 'XSCTBĐVL' ? ['XSCTBĐVL', 'XSCTBDVL'] : [$madv];
+        $stmt = $this->db->prepare('SELECT tendv FROM donvi_iso WHERE TRIM(madv) IN (' .
+            implode(', ', array_fill(0, count($codes), '?')) . ') LIMIT 1');
+        $stmt->execute($codes);
         $name = trim((string)$stmt->fetchColumn());
         if ($name === '') {
             throw new RuntimeException('Không tìm thấy tên đơn vị cho mã ' . $madv);
@@ -1053,6 +1070,40 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         } catch (Exception $e) {
             error_log('Error in saveQuarter: ' . $e->getMessage());
             $this->jsonResponse(['success' => false, 'message' => 'Có lỗi xảy ra khi lưu kế hoạch'], 500);
+        }
+    }
+
+    /** Lưu chính xác một tháng cho các dòng XSCTBĐVL đã nhập từ ảnh. */
+    public function saveMonth(): void
+    {
+        $input = $this->readJsonInput();
+        $planId = filter_var($input['plan_id'] ?? null, FILTER_VALIDATE_INT);
+        $month = filter_var($input['month'] ?? null, FILTER_VALIDATE_INT);
+        $planned = $input['planned'] ?? null;
+        if ($planId === false || $planId === null || !$this->isStagedId($planId)
+            || $month === false || $month === null || $month < 1 || $month > 12
+            || !is_bool($planned)) {
+            $this->jsonResponse(['success' => false, 'message' => 'Tháng kế hoạch không hợp lệ'], 422);
+        }
+
+        try {
+            $row = $this->requireStagedRow((int)$planId);
+            if (($row['team'] ?? '') !== 'XSCTBĐVL') {
+                $this->jsonResponse(['success' => false, 'message' => 'Chỉ hỗ trợ chỉnh tháng cho kế hoạch XSCTBĐVL'], 422);
+            }
+            $values = ['thang_' . $month => $planned ? 1 : 0];
+            $quarter = intdiv($month - 1, 3) + 1;
+            $hasQuarterPlan = false;
+            for ($currentMonth = ($quarter - 1) * 3 + 1; $currentMonth <= $quarter * 3; $currentMonth++) {
+                $active = $currentMonth === $month ? $planned : !empty($row['thang_' . $currentMonth]);
+                $hasQuarterPlan = $hasQuarterPlan || $active;
+            }
+            $values['qui_' . $quarter] = $hasQuarterPlan ? 'TO' : '';
+            $this->updateStagedRow($row, $values);
+            $this->jsonResponse(['success' => true, 'plan_id' => (int)$planId]);
+        } catch (Exception $e) {
+            error_log('Error in saveMonth: ' . $e->getMessage());
+            $this->jsonResponse(['success' => false, 'message' => 'Có lỗi xảy ra khi lưu tháng kế hoạch'], 500);
         }
     }
 
@@ -1253,7 +1304,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     private function loadStagedTeams(): array
     {
         if ($this->isAdmin()) {
-            $teams = ['ĐVLTH', 'KTKT', 'PVT'];
+            $teams = ['ĐVLTH', 'KTKT', 'PVT', 'XSCTBĐVL'];
         } else {
             $team = khTamBdDoi($this->getUserMadv());
             $teams = $team === null ? [] : [$team];
@@ -1400,7 +1451,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         ];
     }
 
-    private function addStagedRow(string $team, array $items, array $data, array $quarters): void
+    private function addStagedRow(string $team, array $items, array $data, array $quarters, ?array $months = null): void
     {
         foreach (['ten' => 500, 'serial' => 255, 'mamay' => 255, 'nhom_loai' => 255] as $field => $max) {
             if (strlen($data[$field]) > $max) {
@@ -1427,6 +1478,16 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             'donvi_chinh' => $data['chinh'], 'donvi_phu' => $data['phu'], 'ghi_chu' => $data['ghi_chu'],
             'qui_1' => $quarters[1], 'qui_2' => $quarters[2], 'qui_3' => $quarters[3], 'qui_4' => $quarters[4],
         ];
+        if ($team === 'XSCTBĐVL' && $months !== null) {
+            for ($month = 1; $month <= 12; $month++) {
+                $values['thang_' . $month] = in_array($month, $months, true) ? 1 : 0;
+            }
+            for ($quarter = 1; $quarter <= 4; $quarter++) {
+                $firstMonth = ($quarter - 1) * 3 + 1;
+                $quarterMonths = range($firstMonth, $firstMonth + 2);
+                $values['qui_' . $quarter] = array_intersect($months, $quarterMonths) !== [] ? 'TO' : '';
+            }
+        }
         if ($data['mamay'] !== '') {
             $values['ma_may'] = $data['mamay'];
         }
@@ -1743,12 +1804,19 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             // Admin thêm dòng cho đội nào thì theo ĐV Phụ, không chọn thì theo đơn vị của tài khoản.
             $team = ($this->isAdmin() ? khTamBdDoi($phu) : null) ?? khTamBdDoi($this->getUserMadv());
             $staged = $team === null ? [] : $this->loadStagedTeams();
+            $months = null;
+            if ($team === 'XSCTBĐVL' && isset($staged[$team])) {
+                $months = $this->parseMonths($input['months'] ?? null);
+                if ($months === null) {
+                    $this->jsonResponse(['success' => false, 'message' => 'Tháng kế hoạch không hợp lệ'], 422);
+                }
+            }
             if (isset($staged[$team])) {
                 $this->addStagedRow($team, $staged[$team], [
                     'ten' => $ten, 'serial' => $serial, 'mamay' => $maMay, 'nhom_loai' => $nhomLoai,
                     'nam_sx' => $ngayKtsd === null ? '' : substr($ngayKtsd, 0, 4),
                     'chinh' => $chinh, 'phu' => $phu, 'ghi_chu' => $ghiChu,
-                ], $quarters);
+                ], $quarters, $months);
             }
             $thietbiId = $this->findThietbiId($ten, $serial);
             $deviceExistsElsewhere = $thietbiId === null && !$this->isAdmin()
@@ -2192,6 +2260,23 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             }
         }
         return $quarters;
+    }
+
+    /** Chuyển danh sách số tháng từ client thành mảng số nguyên duy nhất 1–12. */
+    private function parseMonths(mixed $raw): ?array
+    {
+        if (!is_array($raw)) {
+            return null;
+        }
+        $months = [];
+        foreach ($raw as $value) {
+            $month = filter_var($value, FILTER_VALIDATE_INT);
+            if ($month === false || $month < 1 || $month > 12 || in_array($month, $months, true)) {
+                return null;
+            }
+            $months[] = $month;
+        }
+        return $months;
     }
 
     /**

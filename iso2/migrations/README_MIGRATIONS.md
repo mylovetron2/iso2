@@ -10,6 +10,19 @@
 
 Dành cho database mới, chưa có bảng nào.
 
+### Bảng tạm kế hoạch BDDK (KTKT, ĐVLTH, PVT, XSCTBĐVL)
+
+Sau khi tạo các bảng dùng chung, chạy lần lượt:
+
+```bash
+mysql -u root -p your_database_name < migrations/20261224_create_kh_tam.sql
+mysql -u root -p your_database_name < migrations/20261224_alter_kh_tam_baoduong_dvlth.sql
+mysql -u root -p your_database_name < migrations/20261224_alter_kh_tam_baoduong_mamay.sql
+mysql -u root -p your_database_name < migrations/20261225_alter_kh_tam_baoduong_months.sql
+```
+
+Migration tháng bổ sung các cột để giữ nguyên lịch theo tháng của XSCTBĐVL; cần chạy trước khi nạp dữ liệu từ ảnh trên trang `nhap_kh_baoduong_xsctbdvl.php`.
+
 ### Bước 1: Tạo bảng hồ sơ SCBD và đơn vị
 
 ```bash

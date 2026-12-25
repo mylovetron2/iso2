@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-// Dữ liệu Excel đã import (bảng tạm) dùng cho trang kế hoạch bảo dưỡng năm kế tiếp.
+// Dữ liệu BDDK đã nhập (Excel hoặc ảnh, bảng tạm) dùng cho trang kế hoạch năm kế tiếp.
 require_once __DIR__ . '/kh_tam_baoduong.php';
 require_once __DIR__ . '/bddk_temp_match.php';
 
@@ -17,6 +17,9 @@ function khTamBdDoi(string $madv): ?string
     }
     if ($madv === 'PVT') {
         return 'PVT';
+    }
+    if (in_array($madv, ['XSCTBĐVL', 'XSCTBDVL'], true)) {
+        return 'XSCTBĐVL';
     }
     return in_array($madv, ['TH', 'CNC', 'DVLTH', 'ĐVLTH'], true) ? 'ĐVLTH' : null;
 }
@@ -64,7 +67,7 @@ function khTamBdPlan(array $r, string $team): array
         'so_serial' => (string)$r['so_may'],
         'mamay' => (string)($r['ma_may'] ?? ''),
         'mavt' => '',
-        'device_madv' => $team === 'KTKT' ? 'KTKT' : ($team === 'PVT' ? 'PVT' : 'DVLTH'),
+        'device_madv' => in_array($team, ['KTKT', 'PVT', 'XSCTBĐVL'], true) ? $team : 'DVLTH',
         'ngayktsd' => preg_match('/\A\d{4}\z/', $year) ? "$year-01-01" : '',
         'nhom_loai' => khTamBdNhomLoai((string)$r['nhom']),
         'donvi_lam_chinh' => (string)$r['donvi_chinh'],
@@ -81,6 +84,16 @@ function khTamBdPlan(array $r, string $team): array
             };
         }
         $plan["qui_$q"] = $mark;
+    }
+    if ($team === 'XSCTBĐVL') {
+        $plan['months'] = [];
+        for ($month = 1; $month <= 12; $month++) {
+            $plan['months'][$month] = !empty($r['thang_' . $month]) ? 'TO' : '';
+        }
+        for ($q = 1; $q <= 4; $q++) {
+            $firstMonth = ($q - 1) * 3 + 1;
+            $plan["qui_$q"] = in_array('TO', array_slice($plan['months'], $firstMonth - 1, 3, true), true) ? 'TO' : '';
+        }
     }
     return $plan;
 }

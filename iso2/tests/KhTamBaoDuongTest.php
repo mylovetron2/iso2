@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../includes/kh_tam_baoduong.php';
+require_once __DIR__ . '/../includes/kh_tam_baoduong_xsctbdvl.php';
 
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -33,6 +34,7 @@ final class KhTamBaoDuongTest extends TestCase
     private function database(): PDO
     {
         $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $monthColumns = implode(', ', array_map(static fn(int $month): string => "thang_$month INTEGER NOT NULL DEFAULT 0", range(1, 12)));
         $db->exec("PRAGMA foreign_keys = ON;
             CREATE TABLE kh_tam_file (id INTEGER PRIMARY KEY AUTOINCREMENT, loai TEXT, nam INTEGER, don_vi TEXT,
                 phien_ban INTEGER, trang_thai TEXT DEFAULT 'nhap', ten_file TEXT, nguoi_nhap TEXT,
@@ -40,7 +42,7 @@ final class KhTamBaoDuongTest extends TestCase
             CREATE TABLE kh_tam_baoduong (id INTEGER PRIMARY KEY, file_id INTEGER REFERENCES kh_tam_file(id) ON DELETE CASCADE,
                 dong_excel INTEGER, nhom TEXT, stt TEXT, ten_thietbi TEXT, so_may TEXT, nam_sx TEXT,
                 donvi_chinh TEXT, donvi_phu TEXT, qui_1 TEXT, qui_2 TEXT, qui_3 TEXT, qui_4 TEXT,
-                mau_qui_1 TEXT, mau_qui_2 TEXT, mau_qui_3 TEXT, mau_qui_4 TEXT, ghi_chu TEXT, may_id INTEGER)");
+                mau_qui_1 TEXT, mau_qui_2 TEXT, mau_qui_3 TEXT, mau_qui_4 TEXT, $monthColumns, ghi_chu TEXT, may_id INTEGER)");
         return $db;
     }
 
@@ -82,6 +84,31 @@ final class KhTamBaoDuongTest extends TestCase
         } catch (PDOException $e) {
             self::assertSame(3, (int)$db->query("SELECT COUNT(*) FROM kh_tam_file WHERE loai = 'BDDK'")->fetchColumn());
         }
+    }
+
+    public function testXsctbdvlImageRowsPreserveMonthsAndManagerNotes(): void
+    {
+        $rows = khTamBdXsctbdvlRows();
+        self::assertCount(29, $rows);
+        self::assertSame(['Biến áp nguồn cấp cho máy RSCT Halliburton', '02', 'Người/Đơn vị quản lý thiết bị: Vũ Xuân Diệu'],
+            [$rows[0]['ten'], $rows[0]['so_may'], $rows[0]['ghi_chu']]);
+        $expectedMonths = array_fill(0, 19, [1, 2, 3]);
+        $expectedMonths = array_merge($expectedMonths, [[2, 3, 4], [2, 3, 4], [5, 6, 7], [5, 6, 7], [5, 6, 7],
+            [1, 2, 3], [4, 5, 6], [4, 5, 6], [4, 5, 6], [1, 2, 3]]);
+        $actualMonths = array_map(static function (array $row): array {
+            return array_values(array_filter(range(1, 12), static fn(int $month): bool => $row['thang_' . $month] === 1));
+        }, $rows);
+        self::assertSame($expectedMonths, $actualMonths);
+        self::assertSame('Người/Đơn vị quản lý thiết bị: Trương Ngọc Sang', $rows[9]['ghi_chu']);
+
+        $db = $this->database();
+        self::assertSame(1, khTamBdLuu($db, 2027, 'XSCTBĐVL', $rows, 'admin', '3 ảnh'));
+        self::assertSame(29, (int)$db->query('SELECT COUNT(*) FROM kh_tam_baoduong')->fetchColumn());
+        $saved = $db->query('SELECT * FROM kh_tam_baoduong WHERE dong_excel = 20')->fetch(PDO::FETCH_ASSOC);
+        self::assertSame([0, 1, 1, 1, 'TO', 'TO'], [
+            (int)$saved['thang_1'], (int)$saved['thang_2'], (int)$saved['thang_3'], (int)$saved['thang_4'],
+            $saved['qui_1'], $saved['qui_2'],
+        ]);
     }
 
     public function testRejectsMergedQuarterCells(): void

@@ -8,10 +8,12 @@ require_once __DIR__ . '/../layouts/header.php';
 $canEdit = hasPermission('kehoachbaoduong.edit');
 $showNhomLoai = $showNhomLoai ?? false;
 $nhomLoaiOptions = $nhomLoaiOptions ?? [];
+$isXsctBdvlView = $isXsctBdvlView ?? false;
 $canAdd = $canEdit || hasPermission('kehoachbaoduong.create');
 $canEditDevice = $canEdit || hasPermission('thietbi.edit') || hasAdminAccount();
 $canDelete = ($_SESSION['username'] ?? '') === 'admin' || $canEdit || $canAdd || hasAdminAccount();
-$showActions = $canEditDevice || $canDelete || $canAdd;
+$showAdd = $canAdd;
+$showActions = $canEditDevice || $canDelete || $showAdd;
 $quarterColors = [1 => '#16a34a', 2 => '#ca8a04', 3 => '#ea580c', 4 => '#dc2626'];
 $formatDate = static function ($date): string {
     $date = trim((string)$date);
@@ -61,6 +63,11 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
     .q-btn.active { border-style: solid; color: #fff; background: #6b7280; border-color: #6b7280; }
     .q-btn.active[data-mark="TO"] { background: #eab308; border-color: #eab308; color: #1f2937; }
     .q-btn.active[data-mark="TP"] { background: #ea580c; border-color: #ea580c; color: #fff; }
+    #plan-table th.month-col, #plan-table td.month-cell { min-width: 52px; width: 52px; text-align: center; padding: 4px; }
+    .month-btn { width: 42px; height: 28px; border-radius: 4px; border: 1px solid #d1d5db; background: #fff; color: #6b7280; }
+    .month-btn:not(:disabled) { cursor: pointer; }
+    .month-btn:disabled { cursor: default; opacity: .65; }
+    .month-btn.active { background: #365f91; border-color: #365f91; color: #fff; font-weight: 700; }
     #plan-table tr.saving { opacity: 0.6; }
     #plan-table tr.pending .q-btn.active { border-style: dashed; opacity: 0.75; }
     #plan-table tr.just-added { background-color: #d1fae5; }
@@ -169,15 +176,21 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 <i class="fas fa-save mr-1"></i> Lưu mặc định cho <span id="pending-count"><?php echo (int)$pendingCount; ?></span> thiết bị
             </button>
         <?php endif; ?>
-        <?php if ($canAdd): ?>
+        <?php if ($showAdd): ?>
             <button type="button" id="add-row" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1 rounded text-sm">
                 <i class="fas fa-plus mr-1"></i> Thêm dòng
             </button>
         <?php endif; ?>
-        <?php if (hasAdminAccount()): ?>
-        <a href="sync_bddk_th_2027.php" class="bg-green-700 hover:bg-green-800 text-white px-3 py-1 rounded text-sm">
-            <i class="fas fa-sync-alt mr-1"></i> Đồng bộ TH từ bảng tạm
+        <?php if ($canImportXsctBdvl): ?>
+        <a href="nhap_kh_baoduong_xsctbdvl.php" class="bg-purple-700 hover:bg-purple-800 text-white px-3 py-1 rounded text-sm">
+            <i class="fas fa-images mr-1"></i> Nạp dữ liệu XSCTBĐVL từ hình
         </a>
+        <?php endif; ?>
+        <?php if (hasAdminAccount()): ?>
+        <button type="button" disabled aria-disabled="true" title="Tạm thời đã vô hiệu hóa"
+                class="bg-gray-400 text-white px-3 py-1 rounded text-sm cursor-not-allowed opacity-60">
+            <i class="fas fa-sync-alt mr-1"></i> Đồng bộ TH từ bảng tạm
+        </button>
         <?php endif; ?>
         <a href="kehoachbaoduong2027.php?action=exportPdf&search=<?php echo urlencode($search); ?>&nhomloai=<?php echo urlencode($nhomLoaiFilter); ?>&bophan=<?php echo urlencode($boPhanFilter); ?>" target="_blank" rel="noopener"
            class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm">
@@ -201,6 +214,9 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
         </div>
         <div id="quarter-help" class="text-sm text-gray-600 space-y-1">
             <p><i class="fas fa-check text-blue-600"></i> Đã hoàn thành năm <?php echo (int)$namThamKhao; ?></p>
+            <?php if ($isXsctBdvlView): ?>
+            <p>Tháng tô xanh được chép đúng theo ảnh; <?php echo $canEdit ? 'bấm ô tháng để cập nhật kế hoạch' : 'chỉ tài khoản có quyền chỉnh sửa mới cập nhật được tháng'; ?>. Người quản lý thiết bị đã được ghi trong Ghi chú.</p>
+            <?php else: ?>
             <p>
                 Bấm ô Q1–Q4 để chọn quý kế hoạch <?php echo (int)$namKeHoach; ?>:
                 lần 1 <strong class="rounded px-1" style="background:#eab308;color:#1f2937">TO – Bảo dưỡng nhỏ</strong>,
@@ -208,6 +224,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 lần 3 bỏ chọn.
             </p>
             <p>Quý có kế hoạch năm <?php echo (int)$namThamKhao; ?> được chọn sẵn cho năm <?php echo (int)$namKeHoach; ?> (viền nét đứt = chưa lưu).</p>
+            <?php endif; ?>
         </div>
     </div>
     <p id="add-row-status" role="status" class="mb-2 text-sm text-gray-700"></p>
@@ -230,9 +247,15 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                             <th class="nhomloai-col px-2 py-2 text-left border-l border-gray-300">Nhóm loại</th>
                         <?php endif; ?>
                         <th class="px-2 py-2 text-left border-l border-gray-300">Năm SX</th>
-                        <?php foreach ($quarterColors as $q => $color): ?>
-                            <th class="q-col border-l border-gray-300">Q<?php echo $q; ?></th>
-                        <?php endforeach; ?>
+                        <?php if ($isXsctBdvlView): ?>
+                            <?php for ($month = 1; $month <= 12; $month++): ?>
+                                <th class="month-col border-l border-gray-300"><?php echo $month; ?></th>
+                            <?php endfor; ?>
+                        <?php else: ?>
+                            <?php foreach ($quarterColors as $q => $color): ?>
+                                <th class="q-col border-l border-gray-300">Q<?php echo $q; ?></th>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
                         <th class="px-2 py-2 text-left border-l border-gray-300" title="Ngày thực hiện năm <?php echo (int)$namThamKhao; ?>">Ngày <?php echo (int)$namThamKhao; ?></th>
                         <th class="px-2 py-2 text-left border-l border-gray-300" style="min-width:110px">ĐV Chính</th>
                         <th class="px-2 py-2 text-left border-l border-gray-300" style="min-width:110px">ĐV Phụ</th>
@@ -240,7 +263,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                     </tr>
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-200">
-                <?php if ($canAdd): ?>
+                <?php if ($showAdd): ?>
                     <tr id="new-row" class="bg-emerald-50" style="display:none">
                         <?php if ($isDvlthTeam): ?>
                         <td class="stt-cell px-2 py-1 text-center"></td>
@@ -275,27 +298,35 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                                    placeholder="Năm SX" aria-label="Năm sản xuất"
                                    class="w-full border border-gray-300 rounded px-2 py-1 text-sm text-center">
                         </td>
-                        <?php foreach ($quarterColors as $q => $color): ?>
-                            <td class="q-cell border-l border-gray-300">
-                                <div class="q-wrap">
-                                    <span class="ref-mark"></span>
-                                    <button type="button" class="q-btn q<?php echo $q; ?>" data-q="<?php echo $q; ?>" aria-pressed="false">Q<?php echo $q; ?></button>
-                                </div>
-                            </td>
-                        <?php endforeach; ?>
+                        <?php if ($isXsctBdvlView): ?>
+                            <?php for ($month = 1; $month <= 12; $month++): ?>
+                                <td class="month-cell border-l border-gray-300">
+                                    <button type="button" class="month-btn" data-month="<?php echo $month; ?>" aria-pressed="false"><?php echo $month; ?></button>
+                                </td>
+                            <?php endfor; ?>
+                        <?php else: ?>
+                            <?php foreach ($quarterColors as $q => $color): ?>
+                                <td class="q-cell border-l border-gray-300">
+                                    <div class="q-wrap">
+                                        <span class="ref-mark"></span>
+                                        <button type="button" class="q-btn q<?php echo $q; ?>" data-q="<?php echo $q; ?>" aria-pressed="false">Q<?php echo $q; ?></button>
+                                    </div>
+                                </td>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
                         <td class="px-2 py-1 border-l border-gray-300">
                             <button type="button" id="new-save" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1 rounded text-sm" title="Lưu dòng mới"><i class="fas fa-check"></i> Lưu</button>
                             <button type="button" id="new-cancel" class="bg-gray-400 hover:bg-gray-500 text-white px-2 py-1 rounded text-sm" title="Hủy"><i class="fas fa-times"></i></button>
                         </td>
                         <td class="px-2 py-1 border-l border-gray-300"><?php echo $renderUnitSelect('new-chinh w-full', '', $donViOptions); ?></td>
-                        <td class="px-2 py-1 border-l border-gray-300"><?php echo $renderUnitSelect('new-phu w-full', '', $donViOptions); ?></td>
+                        <td class="px-2 py-1 border-l border-gray-300"><?php echo $renderUnitSelect('new-phu w-full', $isXsctBdvlView ? 'XSCTBĐVL' : '', $donViOptions); ?></td>
                         <td class="px-2 py-1 border-l border-gray-300">
                             <input type="text" id="new-note" maxlength="255" placeholder="Ghi chú" class="w-full border border-gray-300 rounded px-2 py-1 text-sm">
                         </td>
                     </tr>
                 <?php endif; ?>
                 <?php if (empty($rows)): ?>
-                    <tr id="empty-plan-row"><td colspan="<?php echo ($showActions ? 13 : 12) + ($showNhomLoai ? 1 : 0) + ($isDvlthTeam ? 1 : 0); ?>" class="px-4 py-8 text-center text-gray-500">Không có thiết bị nào.</td></tr>
+                    <tr id="empty-plan-row"><td colspan="<?php echo ($showActions ? 13 : 12) + ($showNhomLoai ? 1 : 0) + ($isDvlthTeam ? 1 : 0) + ($isXsctBdvlView ? 8 : 0); ?>" class="px-4 py-8 text-center text-gray-500">Không có thiết bị nào.</td></tr>
                 <?php endif; ?>
                 <?php foreach ($rows as $row):
                     $ref = $row['ref'];
@@ -328,7 +359,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                                         <i class="fas fa-edit" aria-hidden="true"></i> Sửa
                                     </button>
                                 <?php endif; ?>
-                                <?php if ($canAdd): ?>
+                                <?php if ($showAdd): ?>
                                     <button type="button" class="copy-plan-row text-blue-600 hover:text-blue-800 mr-2"
                                             title="Copy dòng sang dòng mới"
                                             aria-label="Copy dòng sang dòng mới">
@@ -357,25 +388,39 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                             <td class="device-nhomloai px-2 py-1 text-sm text-gray-700 border-l border-gray-300"><?php echo htmlspecialchars((string)($plan['nhom_loai'] ?? $ref['nhom_loai'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
                         <?php endif; ?>
                         <td class="device-year px-2 py-1 text-sm text-gray-700 text-center border-l border-gray-300"><?php echo $formatYear($source['ngayktsd'] ?? ''); ?></td>
-                        <?php foreach ($quarterColors as $q => $color):
-                            $refDone = $ref !== null && !empty($ref['qui_' . $q . '_hoantat']);
-                            $active = $row['quarters'][$q];
-                            $mark = (string)($row['marks'][$q] ?? ($active ? 'TO' : ''));
-                            ?>
-                            <td class="q-cell border-l border-gray-300">
-                                <div class="q-wrap">
-                                    <span class="ref-mark" title="Năm <?php echo (int)$namThamKhao; ?>: đã hoàn thành">
-                                        <?php if ($refDone): ?>
-                                            <i class="fas fa-check text-blue-600"></i>
-                                        <?php endif; ?>
-                                    </span>
-                                    <button type="button" class="q-btn q<?php echo $q; ?><?php echo $active ? ' active' : ''; ?>"
-                                            data-q="<?php echo $q; ?>" data-mark="<?php echo htmlspecialchars($mark, ENT_QUOTES, 'UTF-8'); ?>"
-                                            aria-pressed="<?php echo $active ? 'true' : 'false'; ?>"
-                                            <?php echo $canEdit ? '' : 'disabled'; ?>><?php echo htmlspecialchars($mark !== '' ? $mark : 'Q' . $q, ENT_QUOTES, 'UTF-8'); ?></button>
-                                </div>
-                            </td>
-                        <?php endforeach; ?>
+                        <?php if ($isXsctBdvlView): ?>
+                            <?php for ($month = 1; $month <= 12; $month++):
+                                $mark = (string)($row['month_marks'][$month] ?? '');
+                                $editableMonth = $canEdit && isset($plan['months']);
+                                ?>
+                                <td class="month-cell border-l border-gray-300">
+                                    <button type="button" class="month-btn<?php echo $mark !== '' ? ' active' : ''; ?>"
+                                            data-month="<?php echo $month; ?>" data-editable="<?php echo $editableMonth ? '1' : '0'; ?>"
+                                            aria-pressed="<?php echo $mark !== '' ? 'true' : 'false'; ?>"
+                                            <?php echo $editableMonth ? '' : 'disabled'; ?>><?php echo $mark !== '' ? 'TO' : $month; ?></button>
+                                </td>
+                            <?php endfor; ?>
+                        <?php else: ?>
+                            <?php foreach ($quarterColors as $q => $color):
+                                $refDone = $ref !== null && !empty($ref['qui_' . $q . '_hoantat']);
+                                $active = $row['quarters'][$q];
+                                $mark = (string)($row['marks'][$q] ?? ($active ? 'TO' : ''));
+                                ?>
+                                <td class="q-cell border-l border-gray-300">
+                                    <div class="q-wrap">
+                                        <span class="ref-mark" title="Năm <?php echo (int)$namThamKhao; ?>: đã hoàn thành">
+                                            <?php if ($refDone): ?>
+                                                <i class="fas fa-check text-blue-600"></i>
+                                            <?php endif; ?>
+                                        </span>
+                                        <button type="button" class="q-btn q<?php echo $q; ?><?php echo $active ? ' active' : ''; ?>"
+                                                data-q="<?php echo $q; ?>" data-mark="<?php echo htmlspecialchars($mark, ENT_QUOTES, 'UTF-8'); ?>"
+                                                aria-pressed="<?php echo $active ? 'true' : 'false'; ?>"
+                                                <?php echo $canEdit ? '' : 'disabled'; ?>><?php echo htmlspecialchars($mark !== '' ? $mark : 'Q' . $q, ENT_QUOTES, 'UTF-8'); ?></button>
+                                    </div>
+                                </td>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
                         <td class="px-2 py-1 text-sm text-gray-600 border-l border-gray-300">
                             <?php echo htmlspecialchars(implode(', ', array_filter(array_map(
                                 $formatDate,
@@ -436,18 +481,33 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
     const csrfToken = <?php echo json_encode($csrfToken); ?>;
     const endpoint = 'kehoachbaoduong2027.php?action=';
     const canEdit = <?php echo $canEdit ? 'true' : 'false'; ?>;
+    const monthView = <?php echo $isXsctBdvlView ? 'true' : 'false'; ?>;
     function updateTotals() {
-        document.getElementById('total-planned-devices').textContent =
-            Array.from(document.querySelectorAll('.plan-row')).filter(row => row.querySelector('.q-btn.active')).length.toLocaleString('en-US');
-        for (let q = 1; q <= 4; q++) {
-            document.getElementById('total-q' + q).textContent =
-                document.querySelectorAll('.plan-row .q-btn.q' + q + '.active').length;
+        if (monthView) {
+            const rows = Array.from(document.querySelectorAll('.plan-row'));
+            document.getElementById('total-planned-devices').textContent =
+                rows.filter(row => row.querySelector('.month-btn.active')).length.toLocaleString('en-US');
+            for (let q = 1; q <= 4; q++) {
+                const first = (q - 1) * 3 + 1;
+                const selectors = [first, first + 1, first + 2].map(month =>
+                    '.month-btn[data-month="' + month + '"].active').join(',');
+                document.getElementById('total-q' + q).textContent =
+                    rows.filter(row => row.querySelector(selectors)).length;
+            }
+        } else {
+            document.getElementById('total-planned-devices').textContent =
+                Array.from(document.querySelectorAll('.plan-row')).filter(row => row.querySelector('.q-btn.active')).length.toLocaleString('en-US');
+            for (let q = 1; q <= 4; q++) {
+                document.getElementById('total-q' + q).textContent =
+                    document.querySelectorAll('.plan-row .q-btn.q' + q + '.active').length;
+            }
         }
     }
 
     function setRowBusy(row, busy) {
         row.classList.toggle('saving', busy);
         row.querySelectorAll('.q-btn, .unit-select, .note-input').forEach(el => { el.disabled = busy || !canEdit; });
+        row.querySelectorAll('.month-btn').forEach(el => { el.disabled = busy || el.dataset.editable !== '1'; });
     }
 
     async function post(action, payload) {
@@ -472,6 +532,12 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
         button.textContent = mark || 'Q' + button.dataset.q;
         button.classList.toggle('active', mark !== '');
         button.setAttribute('aria-pressed', mark !== '' ? 'true' : 'false');
+    }
+
+    function setMonthButton(button, planned) {
+        button.classList.toggle('active', planned);
+        button.textContent = planned ? 'TO' : button.dataset.month;
+        button.setAttribute('aria-pressed', planned ? 'true' : 'false');
     }
 
     const QUARTER_CYCLE = { '': 'TO', 'TO': 'TP', 'TP': '' };
@@ -575,12 +641,19 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 nhomLoai.value = value;
             }
             document.getElementById('new-year').value = row.querySelector('.device-year')?.textContent.trim() || '';
-            newRow.querySelectorAll('.q-btn').forEach(qButton => {
-                const source = row.querySelector('.q-btn[data-q="' + qButton.dataset.q + '"]');
-                setQuarterButton(qButton, source?.classList.contains('active') ? (source.dataset.mark || 'TO') : '');
-            });
+            if (monthView) {
+                newRow.querySelectorAll('.month-btn').forEach(monthButton => {
+                    const source = row.querySelector('.month-btn[data-month="' + monthButton.dataset.month + '"]');
+                    setMonthButton(monthButton, source?.classList.contains('active') || false);
+                });
+            } else {
+                newRow.querySelectorAll('.q-btn').forEach(qButton => {
+                    const source = row.querySelector('.q-btn[data-q="' + qButton.dataset.q + '"]');
+                    setQuarterButton(qButton, source?.classList.contains('active') ? (source.dataset.mark || 'TO') : '');
+                });
+            }
             newRow.querySelector('.new-chinh').value = row.querySelector('.unit-chinh')?.value || '';
-            newRow.querySelector('.new-phu').value = row.querySelector('.unit-phu')?.value || '';
+            newRow.querySelector('.new-phu').value = row.querySelector('.unit-phu')?.value || (monthView ? 'XSCTBĐVL' : '');
             document.getElementById('new-note').value = row.querySelector('.note-input')?.value || '';
             newRow.style.display = '';
             document.getElementById('new-name').focus();
@@ -604,6 +677,28 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 alert(error.message);
             } finally {
                 setRowBusy(row, false);
+            }
+        });
+    });
+
+    row.querySelectorAll('.month-btn').forEach(button => {
+        button.addEventListener('click', async () => {
+            if (button.disabled) { return; }
+            const planRow = button.closest('.plan-row');
+            const planned = !button.classList.contains('active');
+            setRowBusy(planRow, true);
+            try {
+                await post('saveMonth', {
+                    plan_id: parseInt(planRow.dataset.planId, 10) || 0,
+                    month: parseInt(button.dataset.month, 10),
+                    planned
+                });
+                setMonthButton(button, planned);
+                updateTotals();
+            } catch (error) {
+                alert(error.message);
+            } finally {
+                setRowBusy(planRow, false);
             }
         });
     });
@@ -713,6 +808,11 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 setQuarterButton(button, nextQuarterMark(button));
             });
         });
+        newRow.querySelectorAll('.month-btn').forEach(button => {
+            button.addEventListener('click', () => {
+                setMonthButton(button, !button.classList.contains('active'));
+            });
+        });
 
         document.getElementById('add-row').addEventListener('click', () => {
             newRow.style.display = '';
@@ -743,6 +843,9 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                     nhom_loai: document.getElementById('new-nhomloai') ? document.getElementById('new-nhomloai').value.trim() : '',
                     nam_sx: yearInput.value.trim(),
                     quarters: rowQuarters(newRow),
+                    months: monthView
+                        ? Array.from(newRow.querySelectorAll('.month-btn.active')).map(button => parseInt(button.dataset.month, 10))
+                        : null,
                     donvi_lam_chinh: newRow.querySelector('.new-chinh').value,
                     donvi_lam_phu: newRow.querySelector('.new-phu').value,
                     ghi_chu: document.getElementById('new-note').value.trim()
@@ -751,6 +854,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 newRow.querySelectorAll('input').forEach(input => { input.value = ''; });
                 newRow.querySelectorAll('select').forEach(select => { select.value = ''; });
                 newRow.querySelectorAll('.q-btn').forEach(button => setQuarterButton(button, ''));
+                newRow.querySelectorAll('.month-btn').forEach(button => setMonthButton(button, false));
                 status.textContent = 'Đã thêm dòng kế hoạch.';
                 try {
                     const url = new URL(window.location.href);

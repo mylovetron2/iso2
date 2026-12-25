@@ -182,6 +182,17 @@ function khTamBdDocBanLuu(PDO $db, int $fileId): array
 function khTamBdLuu(PDO $db, int $nam, string $donVi, array $rows, string $nguoi, string $tenFile): int
 {
     if (!$rows) throw new RuntimeException('Không có dữ liệu để lưu.');
+    $monthColumns = [];
+    if (array_key_exists('thang_1', $rows[0])) {
+        $monthColumns = array_map(static fn(int $month): string => 'thang_' . $month, range(1, 12));
+        foreach ($rows as $index => $row) {
+            foreach ($monthColumns as $column) {
+                if (!isset($row[$column]) || !in_array((int)$row[$column], [0, 1], true)) {
+                    throw new InvalidArgumentException('Tháng kế hoạch không hợp lệ tại dòng ' . ($index + 1) . '.');
+                }
+            }
+        }
+    }
     $db->beginTransaction();
     try {
         $stmt = $db->prepare("SELECT COALESCE(MAX(phien_ban), 0) + 1 FROM kh_tam_file
@@ -192,15 +203,21 @@ function khTamBdLuu(PDO $db, int $nam, string $donVi, array $rows, string $nguoi
             VALUES ('BDDK', ?, ?, ?, ?, ?)")
             ->execute([$nam, $donVi, $version, mb_strcut($tenFile, 0, 255, 'UTF-8'), mb_strcut($nguoi, 0, 100, 'UTF-8')]);
         $id = (int)$db->lastInsertId();
-        $insert = $db->prepare('INSERT INTO kh_tam_baoduong
-            (file_id, dong_excel, nhom, stt, ten_thietbi, so_may, nam_sx, donvi_chinh, donvi_phu,
-             qui_1, qui_2, qui_3, qui_4, mau_qui_1, mau_qui_2, mau_qui_3, mau_qui_4, ghi_chu)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $columns = ['file_id', 'dong_excel', 'nhom', 'stt', 'ten_thietbi', 'so_may', 'nam_sx', 'donvi_chinh',
+            'donvi_phu', 'qui_1', 'qui_2', 'qui_3', 'qui_4', 'mau_qui_1', 'mau_qui_2', 'mau_qui_3', 'mau_qui_4'];
+        $columns = array_merge($columns, $monthColumns, ['ghi_chu']);
+        $insert = $db->prepare('INSERT INTO kh_tam_baoduong (' . implode(', ', $columns) . ') VALUES ('
+            . implode(', ', array_fill(0, count($columns), '?')) . ')');
         foreach ($rows as $row) {
-            $insert->execute([$id, $row['dong_excel'], $row['nhom'], $row['stt'], $row['ten'], $row['so_may'],
+            $values = [$id, $row['dong_excel'], $row['nhom'], $row['stt'], $row['ten'], $row['so_may'],
                 $row['nam_sx'], $row['donvi_chinh'], $row['donvi_phu'], $row['qui_1'], $row['qui_2'],
                 $row['qui_3'], $row['qui_4'], $row['mau_qui_1'], $row['mau_qui_2'], $row['mau_qui_3'],
-                $row['mau_qui_4'], $row['ghi_chu']]);
+                $row['mau_qui_4']];
+            foreach ($monthColumns as $column) {
+                $values[] = (int)$row[$column];
+            }
+            $values[] = $row['ghi_chu'];
+            $insert->execute($values);
         }
         $db->commit();
         return $version;

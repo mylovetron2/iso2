@@ -23,6 +23,7 @@ package-lock.json
 !/migrations/20261224_create_kh_tam.sql
 !/migrations/20261224_alter_kh_tam_baoduong_dvlth.sql
 !/migrations/20261224_alter_kh_tam_baoduong_mamay.sql
+!/migrations/20261225_alter_kh_tam_baoduong_months.sql
 *.sqlite
 *.db
 

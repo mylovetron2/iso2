@@ -63,13 +63,20 @@ PHP);
             CREATE TABLE hososcbd_doi_iso (stt INTEGER, ngayth TEXT, ngaykt TEXT, ghichufinal TEXT, nguoi_thuc_hien_iso TEXT, ttktafter TEXT);
             CREATE TABLE baoduong_dinhky_chitiet_iso (id INTEGER, kehoach_id INTEGER, nguoi_thuc_hien TEXT);
             CREATE TABLE hososcbd_pending_edits (id INTEGER, hososcbd_stt INTEGER, record_type TEXT, status TEXT, data_json TEXT);
-            CREATE TABLE kh_tam_file (id INTEGER PRIMARY KEY, loai TEXT, nam INTEGER, don_vi TEXT, phien_ban INTEGER, trang_thai TEXT);
+            CREATE TABLE kh_tam_file (id INTEGER PRIMARY KEY, loai TEXT, nam INTEGER, don_vi TEXT, phien_ban INTEGER,
+                trang_thai TEXT DEFAULT 'nhap',
+                ten_file TEXT, nguoi_nhap TEXT);
             CREATE TABLE kh_tam_baoduong (id INTEGER PRIMARY KEY, file_id INTEGER, dong_excel INTEGER, nhom TEXT, stt TEXT,
                 ten_thietbi TEXT, so_may TEXT, ma_may TEXT, nam_sx TEXT, donvi_chinh TEXT, donvi_phu TEXT, qui_1 TEXT, qui_2 TEXT,
-                qui_3 TEXT, qui_4 TEXT, mau_qui_1 TEXT, mau_qui_2 TEXT, mau_qui_3 TEXT, mau_qui_4 TEXT, ghi_chu TEXT, may_id INTEGER);
+                qui_3 TEXT, qui_4 TEXT, mau_qui_1 TEXT, mau_qui_2 TEXT, mau_qui_3 TEXT, mau_qui_4 TEXT,
+                thang_1 INTEGER DEFAULT 0, thang_2 INTEGER DEFAULT 0, thang_3 INTEGER DEFAULT 0, thang_4 INTEGER DEFAULT 0,
+                thang_5 INTEGER DEFAULT 0, thang_6 INTEGER DEFAULT 0, thang_7 INTEGER DEFAULT 0, thang_8 INTEGER DEFAULT 0,
+                thang_9 INTEGER DEFAULT 0, thang_10 INTEGER DEFAULT 0, thang_11 INTEGER DEFAULT 0, thang_12 INTEGER DEFAULT 0,
+                ghi_chu TEXT, may_id INTEGER);
             CREATE TABLE activity_logs (user_id INTEGER, username TEXT, table_name TEXT, action TEXT, record_id INTEGER,
                 old_data TEXT, new_data TEXT, ip_address TEXT, user_agent TEXT);
-            INSERT INTO kh_tam_file VALUES (1, 'BDDK', 2027, 'KTKT', 1, 'nhap'), (2, 'BDDK', 2027, 'KTKT', 2, 'nhap'),
+            INSERT INTO kh_tam_file (id, loai, nam, don_vi, phien_ban, trang_thai)
+                VALUES (1, 'BDDK', 2027, 'KTKT', 1, 'nhap'), (2, 'BDDK', 2027, 'KTKT', 2, 'nhap'),
                 (3, 'BDDK', 2027, 'ĐVLTH', 1, 'nhap');
             INSERT INTO kh_tam_baoduong (id, file_id, dong_excel, nhom, stt, ten_thietbi, so_may, nam_sx, donvi_chinh, donvi_phu,
                     qui_1, qui_2, qui_3, qui_4, mau_qui_1, mau_qui_2, ghi_chu) VALUES
@@ -89,10 +96,17 @@ PHP);
         }
     }
 
-    private function request(string $query = '', ?array $json = null, string $token = '', bool $admin = false): string
+    private function request(
+        string $query = '',
+        ?array $json = null,
+        string $token = '',
+        bool $admin = false,
+        string $entry = 'kehoachbaoduong2027.php',
+        ?string $formBody = null
+    ): string
     {
-        $body = $json === null ? '' : json_encode($json);
-        $script = realpath(__DIR__ . '/../kehoachbaoduong2027.php');
+        $body = $formBody ?? ($json === null ? '' : json_encode($json));
+        $script = realpath(__DIR__ . '/../' . $entry);
         $env = getenv();
         $env['NT_TEST_SESSION'] = $this->sessionId;
         $env['NT_TEST_ADMIN'] = $admin ? '1' : '0';
@@ -102,11 +116,11 @@ PHP);
         $env['SERVER_PROTOCOL'] = 'HTTP/1.1';
         $env['SERVER_NAME'] = 'localhost';
         $env['SERVER_PORT'] = '80';
-        $env['REQUEST_METHOD'] = $json === null ? 'GET' : 'POST';
+        $env['REQUEST_METHOD'] = $json === null && $formBody === null ? 'GET' : 'POST';
         $env['QUERY_STRING'] = $query;
         $env['SCRIPT_FILENAME'] = $script;
-        $env['SCRIPT_NAME'] = '/kehoachbaoduong2027.php';
-        $env['CONTENT_TYPE'] = 'application/json';
+        $env['SCRIPT_NAME'] = '/' . $entry;
+        $env['CONTENT_TYPE'] = $formBody === null ? 'application/json' : 'application/x-www-form-urlencoded';
         $env['CONTENT_LENGTH'] = (string)strlen($body);
         $env['HTTP_X_CSRF_TOKEN'] = $token;
         $process = proc_open([$this->cgi, '-d', 'display_errors=0', '-d', 'auto_prepend_file=' . $this->bootstrap],
@@ -255,7 +269,7 @@ PHP);
             INSERT INTO thietbi_iso VALUES (5, 'PVT-OLD', 'Máy PVT trong kế hoạch chính', 'SN-PVT', '', 'PVT', '2012-01-01', 'PVT-001', '');
             INSERT INTO ke_hoach_bao_duong_dinh_ky_iso (id, thietbi_id, nam, ten_thietbi, so_serial, qui_1)
                 VALUES (5, 5, 2027, 'Máy PVT trong kế hoạch chính', 'SN-PVT', 'TO');
-            INSERT INTO kh_tam_file VALUES (4, 'BDDK', 2027, 'PVT', 1, 'nhap');
+            INSERT INTO kh_tam_file (id, loai, nam, don_vi, phien_ban, trang_thai) VALUES (4, 'BDDK', 2027, 'PVT', 1, 'nhap');
             INSERT INTO kh_tam_baoduong (id, file_id, dong_excel, nhom, stt, ten_thietbi, so_may, ma_may, nam_sx,
                 donvi_chinh, donvi_phu, qui_1, qui_2, qui_3, qui_4, mau_qui_1, mau_qui_4, ghi_chu)
                 VALUES (5, 4, 4, 'I. CONTAINER VẬT LIỆU NỔ', '1', 'Container PVT', 'EXP-03',
@@ -272,6 +286,86 @@ PHP);
         $adminNames = $this->names($this->page('', true));
         self::assertContains('Container PVT', $adminNames);
         self::assertContains('MPL 024', $adminNames);
+    }
+
+    public function testXsctbdvlImagePlanShowsAndSavesExactMonths(): void
+    {
+        $this->db->exec("UPDATE users SET madv = 'XSCTBĐVL';
+            INSERT INTO kh_tam_file (id, loai, nam, don_vi, phien_ban, trang_thai) VALUES (4, 'BDDK', 2027, 'XSCTBĐVL', 1, 'nhap');
+            INSERT INTO kh_tam_baoduong (id, file_id, dong_excel, nhom, stt, ten_thietbi, so_may, nam_sx,
+                donvi_chinh, donvi_phu, qui_1, qui_2, thang_1, thang_2, thang_3, ghi_chu)
+                VALUES (5, 4, 1, '', '1', 'Biến áp nguồn cấp cho máy RSCT Halliburton', '02', '',
+                    '', '', 'TO', '', 1, 1, 1, 'Người/Đơn vị quản lý thiết bị: Vũ Xuân Diệu')");
+        $this->db->exec("INSERT INTO donvi_iso VALUES ('XSCTBĐVL', 'Xưởng SCTBĐVL')");
+
+        $page = $this->page();
+        $row = '//tr[@id="plan-row-' . (self::ID + 5) . '"]';
+        self::assertSame(12, $page->query('//th[contains(@class, "month-col")]')->length);
+        self::assertSame(3, $page->query("$row//button[contains(@class, 'month-btn') and contains(@class, 'active')]")->length);
+        self::assertSame('Người/Đơn vị quản lý thiết bị: Vũ Xuân Diệu',
+            $page->evaluate("string($row/td[last()]/input[contains(@class, 'note-input')]/@value)"));
+
+        $export = $this->request('action=exportWordMauMoi');
+        $file = tempnam(sys_get_temp_dir(), 'nt_xsct_docx_');
+        try {
+            file_put_contents($file, substr($export, strpos($export, "\r\n\r\n") + 4));
+            $zip = new ZipArchive();
+            self::assertTrue($zip->open($file) === true);
+            $xml = (string)$zip->getFromName('word/document.xml');
+            $zip->close();
+        } finally {
+            unlink($file);
+        }
+        $devicePosition = strpos($xml, 'Biến áp nguồn');
+        self::assertNotFalse($devicePosition);
+        $rowStart = strrpos(substr($xml, 0, $devicePosition), '<w:tr');
+        $rowEnd = strpos($xml, '</w:tr>', $devicePosition);
+        self::assertNotFalse($rowStart);
+        self::assertNotFalse($rowEnd);
+        $deviceXml = substr($xml, $rowStart, $rowEnd + strlen('</w:tr>') - $rowStart);
+        self::assertSame(3, substr_count($deviceXml, 'FFFF00'));
+
+        $token = $this->token();
+        self::assertTrue($this->post('saveMonth', ['plan_id' => self::ID + 5, 'month' => 3, 'planned' => false], $token)['success']);
+        self::assertSame([1, 1, 0, 'TO'], [
+            (int)$this->row(5)['thang_1'], (int)$this->row(5)['thang_2'], (int)$this->row(5)['thang_3'], $this->row(5)['qui_1'],
+        ]);
+        $added = $this->post('addRow', [
+            'ten_thietbi' => 'Thiết bị XSCT mới', 'so_serial' => 'XSCT-NEW', 'months' => [1, 4, 12],
+            'quarters' => [], 'donvi_lam_chinh' => '', 'donvi_lam_phu' => '', 'ghi_chu' => '',
+        ], $token);
+        self::assertTrue($added['success']);
+        $newRow = $this->row($added['plan_id'] - self::ID);
+        self::assertSame([1, 0, 1, 1, 'TO', 'TO', 'TO'], [
+            (int)$newRow['thang_1'], (int)$newRow['thang_2'], (int)$newRow['thang_4'], (int)$newRow['thang_12'],
+            $newRow['qui_1'], $newRow['qui_2'], $newRow['qui_4'],
+        ]);
+        self::assertFalse($this->post('saveMonth', ['plan_id' => self::ID + 5, 'month' => 13, 'planned' => true], $token)['success']);
+    }
+
+    public function testXsctbdvlImportPageShowsTheImageTranscription(): void
+    {
+        $this->db->exec("UPDATE users SET madv = 'XSCTBĐVL'");
+        $html = $this->request('', null, '', false, 'nhap_kh_baoduong_xsctbdvl.php');
+        self::assertStringContainsString('Nạp kế hoạch BDDK XSCTBĐVL năm 2027 từ hình', $html);
+        self::assertStringContainsString('Nạp 29 dòng vào bảng tạm', $html);
+        self::assertSame(29, substr_count($html, 'Người/Đơn vị quản lý thiết bị:'));
+        self::assertSame(1, preg_match('/name="csrf_token" value="([a-f0-9]+)"/', $html, $match));
+        $response = $this->request(
+            '',
+            null,
+            '',
+            false,
+            'nhap_kh_baoduong_xsctbdvl.php',
+            http_build_query(['csrf_token' => $match[1], 'action' => 'save'])
+        );
+        self::assertStringContainsString('Location: nhap_kh_baoduong_xsctbdvl.php', $response);
+        self::assertSame(29, (int)$this->db->query('SELECT COUNT(*) FROM kh_tam_baoduong WHERE file_id = 4')->fetchColumn());
+        self::assertSame('XSCTBĐVL', $this->db->query('SELECT don_vi FROM kh_tam_file WHERE id = 4')->fetchColumn());
+        $afterImport = $this->request('', null, '', false, 'nhap_kh_baoduong_xsctbdvl.php');
+        self::assertStringContainsString('Đã nạp dữ liệu XSCTBĐVL; nút Nạp đã được gỡ.', $afterImport);
+        self::assertStringNotContainsString('Nạp 29 dòng vào bảng tạm', $afterImport);
+        self::assertStringNotContainsString('nhap_kh_baoduong_xsctbdvl.php', $this->request());
     }
 
     public function testWordExportUsesImportedRows(): void
