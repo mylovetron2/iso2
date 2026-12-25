@@ -218,6 +218,12 @@ iso2/
 - Ghi chú không bắt buộc
 - Khi xóa kế hoạch năm, tất cả dữ liệu của năm đó sẽ bị xóa hoàn toàn
 
+## Nhập Excel BDDK cho PVT
+
+Tài khoản thuộc PVT có quyền xem kế hoạch BDDK và quyền xem kế hoạch đội sẽ thấy nút **Nhập Excel BDDK PVT** trên trang kế hoạch. File `.xlsx` hoặc `.xls` theo mẫu PVT được xem trước trước khi lưu thành một phiên bản mới trong bảng kế hoạch tạm; thao tác này không ghi trực tiếp vào kế hoạch BDDK chính. Các tiêu đề nhóm ở cột **Tên thiết bị**, nội dung các quý và màu tô của ô quý được giữ lại khi nhập.
+
+Trang lập kế hoạch năm 2027 dùng phiên bản PVT mới nhất từ bảng tạm thay cho các dòng PVT trong kế hoạch chính, cùng cách hoạt động với KTKT và ĐVLTH.
+
 ## Lập kế hoạch năm 2027
 
 Trang `kehoachbaoduong2027.php` cho phép đội chọn quý kế hoạch 2027 cho từng thiết bị trong danh sách kế hoạch 2026.

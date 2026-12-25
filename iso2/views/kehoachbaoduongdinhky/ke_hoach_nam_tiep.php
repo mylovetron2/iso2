@@ -35,8 +35,9 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
     $html = '<select class="' . $class . ' w-full border border-gray-300 rounded px-1 py-1 text-sm"><option value="">--</option>';
     foreach ($options as $option) {
         $selected = $option === $current ? ' selected' : '';
+        $label = strtoupper(trim($option)) === 'PVT' ? 'Ban Vật tư-Hậu cần' : $option;
         $html .= '<option value="' . htmlspecialchars($option, ENT_QUOTES, 'UTF-8') . '"' . $selected . '>'
-            . htmlspecialchars($option, ENT_QUOTES, 'UTF-8') . '</option>';
+            . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</option>';
     }
     return $html . '</select>';
 };
@@ -420,7 +421,7 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
         <label class="block">Năm SX (lưu vào ngày sử dụng)
             <input id="edit-device-year" type="number" min="1000" max="9999" step="1" class="w-full border rounded px-2 py-1">
         </label>
-        <p class="text-sm text-gray-600">Để trống năm để giữ nguyên ngày sử dụng; đổi năm sẽ đặt ngày 01/01 của năm đó.</p>
+        <p class="text-sm text-gray-600">Để trống năm để xóa Năm SX; nhập năm sẽ đặt ngày 01/01 của năm đó.</p>
         <p id="edit-device-error" role="alert" class="text-sm text-red-700"></p>
         <div class="flex gap-2">
             <button type="submit" class="bg-indigo-600 text-white px-3 py-1 rounded">Lưu</button>
@@ -529,8 +530,8 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                 nhomLoaiOptions.forEach(value => nhomLoaiSelect.add(new Option(value, value)));
                 if (!nhomLoaiOptions.includes('Khác')) { nhomLoaiSelect.add(new Option('Khác', 'Khác')); }
                 nhomLoaiSelect.value = device.nhom_loai || '';
-                const year = String(device.ngayktsd || '').slice(0, 4);
-                document.getElementById('edit-device-year').value = /^\d{4}$/.test(year) && year !== '0000' ? year : '';
+                const year = Number(String(device.ngayktsd || '').slice(0, 4));
+                document.getElementById('edit-device-year').value = year > 1970 ? String(year) : '';
                 document.getElementById('edit-device-error').textContent = '';
                 editDeviceDialog.showModal();
             } catch (error) {
@@ -682,9 +683,13 @@ $renderUnitSelect = static function (string $class, string $current, array $opti
                     row.querySelector('.device-mamay').textContent = device.mamay || '';
                     const year = Number(String(device.ngayktsd || '').slice(0, 4));
                     row.querySelector('.device-year').textContent = year > 1970 ? String(year) : '';
+                    // Dòng từ bảng tạm: sửa thiết bị cũng là sửa S/N của chính dòng kế hoạch.
+                    if (data.staged) { row.querySelector('.sn-cell').textContent = device.somay || ''; }
                 });
                 editDeviceDialog.close();
-                document.getElementById('add-row-status').textContent = 'Đã cập nhật tên thiết bị; tên và S/N lưu trong kế hoạch được giữ nguyên.';
+                document.getElementById('add-row-status').textContent = data.staged
+                    ? 'Đã cập nhật dòng kế hoạch.'
+                    : 'Đã cập nhật tên thiết bị; tên và S/N lưu trong kế hoạch được giữ nguyên.';
             } catch (error) {
                 errorMessage.textContent = error.message;
             } finally {

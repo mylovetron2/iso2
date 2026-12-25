@@ -22,6 +22,10 @@ $db = getDBConnection();
 $logger = new ActivityLogger($db);
 $success = '';
 $error = '';
+if (isset($_SESSION['kehoach_pvt_image_import_success']) && is_string($_SESSION['kehoach_pvt_image_import_success'])) {
+    $success = $_SESSION['kehoach_pvt_image_import_success'];
+    unset($_SESSION['kehoach_pvt_image_import_success']);
+}
 
 // === NĂM KẾ HOẠCH (GET/POST nam; mặc định là năm gần nhất đã có kế hoạch) ===
 $planYears = kehoachPlanYears($db);
@@ -111,6 +115,11 @@ if ($teamMode) {
     }
 }
 
+$selectedTeamValue = $_GET['bophansh'] ?? $_POST['bophansh'] ?? '';
+$selectedTeam = is_string($selectedTeamValue) ? strtoupper(trim($selectedTeamValue)) : '';
+$pvtImportPage = $teamMode && $nam === 2027
+    && ($teamScope === null ? $selectedTeam === 'PVT' : in_array('PVT', $teamScope, true));
+
 // === LOCK STATE (mỗi năm một cờ khóa riêng) ===
 $lockFile = __DIR__ . '/kehoach_' . $nam . '_lock.flag';
 $isLocked = file_exists($lockFile);
@@ -168,6 +177,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_toggle_lock'])) 
 // Thêm thiết bị mới vào danh mục thietbihckd_iso (trang Đội: chỉ cho bộ phận của người dùng)
 $canAddDevice = $teamMode ? ($teamScope === null || !empty($teamScope)) : hasPermission('thietbi.create');
 $canEditDevice = $teamMode ? ($teamScope === null || !empty($teamScope)) : (hasPermission('thietbi.edit') || hasAdminAccount());
+$pvtImportCsrf = $pvtImportPage
+    ? ($_SESSION['kehoach_pvt_import_csrf'] ??= bin2hex(random_bytes(32)))
+    : '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['pvt_image_import'])) {
+    try {
+        if (!$pvtImportPage || !$canAddDevice) {
+            http_response_code(403);
+            throw new RuntimeException('Chỉ tài khoản thuộc PVT được nhập kế hoạch PVT năm 2027.');
+        }
+        if (!is_string($_POST['csrf'] ?? null) || !hash_equals($pvtImportCsrf, $_POST['csrf'])) {
+            http_response_code(403);
+            throw new RuntimeException('Phiên không hợp lệ, hãy tải lại trang.');
+        }
+        if ($isLocked) {
+            http_response_code(403);
+            throw new RuntimeException('Kế hoạch năm 2027 đang bị khóa.');
+        }
+        if (!in_array(2027, $planYears, true)) {
+            throw new RuntimeException('Năm 2027 chưa được quản trị viên tạo kế hoạch.');
+        }
+        require_once __DIR__ . '/includes/kehoach_pvt_images.php';
+        $result = keHoachPvtImport2027($db, $logger, $lockFile);
+        $_SESSION['kehoach_pvt_image_import_success'] = 'Đã nạp 45 thiết bị từ các hình: '
+            . $result['devices_new'] . ' thiết bị mới, ' . $result['devices_updated'] . ' thiết bị cập nhật, '
+            . $result['plans_written'] . ' kế hoạch đã ghi.';
+        $query = ['nam' => 2027];
+        if ($teamScope === null) {
+            $query['bophansh'] = 'PVT';
+        }
+        header('Location: ' . $selfScript . '?' . http_build_query($query));
+        exit;
+    } catch (PDOException $e) {
+        error_log('PVT image import 2027 database error: ' . $e->getMessage());
+        $error = 'Không thể lưu dữ liệu kế hoạch PVT vào cơ sở dữ liệu. Vui lòng kiểm tra nhật ký lỗi.';
+    } catch (RuntimeException $e) {
+        $error = $e->getMessage();
+    } catch (Throwable $e) {
+        error_log('PVT image import 2027: ' . $e->getMessage());
+        $error = 'Không thể nạp dữ liệu PVT từ hình. Vui lòng kiểm tra nhật ký lỗi.';
+    }
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_add_device'])) {
     if (ob_get_level()) ob_clean();
     header('Content-Type: application/json');
@@ -1413,7 +1463,7 @@ require_once __DIR__ . '/views/layouts/header.php';
             </button>
         </div>
         <?php endif; ?>
-        
+
         <!-- Bulk action button -->
         <?php if (!$teamMode): ?>
         <div id="bulkActionBar" style="margin: 15px 0; display: <?= $isLocked ? 'none' : 'flex' ?>; align-items: center; gap: 10px;">

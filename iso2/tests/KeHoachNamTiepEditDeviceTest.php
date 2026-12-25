@@ -145,12 +145,12 @@ final class KeHoachNamTiepEditDeviceTest extends TestCase
         $property->setValue($this->controller, $value);
     }
 
-    public function testBlankYearKeepsExistingDateAndInvalidYearIsRejected(): void
+    public function testBlankYearClearsExistingDateAndInvalidYearIsRejected(): void
     {
         $device = $this->callController('findEditableDevice', 10);
         $input = ['tenvt' => 'Tên cũ', 'somay' => 'S1', 'mamay' => 'A-S1', 'nam_sx' => ''];
         $result = $this->callController('updateDeviceDetails', $device, $input);
-        self::assertSame('2020-07-12', $result['ngayktsd']);
+        self::assertSame('1970-01-01', $result['ngayktsd']);
         $input['nam_sx'] = '20x0';
         $this->expectException(InvalidArgumentException::class);
         $this->callController('updateDeviceDetails', $result, $input);

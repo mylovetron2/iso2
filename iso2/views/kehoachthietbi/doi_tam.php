@@ -25,10 +25,8 @@ require __DIR__ . '/../layouts/header.php';
     .ktkt-title { font-size: 1.35rem; font-weight: 700; color: #1e3a8a; }
     .ktkt-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
     .ktkt-badge { border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; background: #f1f5f9; color: #475569; }
-    .ktkt-badge-draft { background: #fef3c7; color: #92400e; }
     .ktkt-badge-signed { background: #dcfce7; color: #166534; }
     .ktkt-badge-locked { background: #fee2e2; color: #991b1b; }
-    .ktkt-note { margin-top: 6px; font-size: 12px; color: #64748b; }
     .ktkt-banner { margin-top: 12px; padding: 10px 14px; border: 1px solid #fcd34d; border-radius: 8px; background: #fffbeb; color: #92400e; font-size: 14px; }
     .ktkt-banner a { color: #1d4ed8; text-decoration: underline; font-weight: 600; }
     .ktkt-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 10px; }
@@ -128,17 +126,13 @@ require __DIR__ . '/../layouts/header.php';
     <h1 class="ktkt-title">Kế hoạch kiểm định của Đội <?= $escape($donViTam) ?> năm 2027</h1>
     <div class="ktkt-badges">
         <?php if ($file !== false): ?>
-            <span class="ktkt-badge">Phiên bản <?= (int)$file['phien_ban'] ?></span>
-            <?php if ($file['trang_thai'] === 'nhap'): ?>
-                <span class="ktkt-badge ktkt-badge-draft">Bản nháp</span>
-            <?php else: ?>
+            <?php if ($file['trang_thai'] !== 'nhap'): ?>
                 <span class="ktkt-badge ktkt-badge-signed"><?= $isLocked ? 'Đã trình ký' : 'Đã trình ký — chỉnh sửa trực tiếp bản đã trình ký' ?></span>
             <?php endif; ?>
             <span class="ktkt-badge"><?= count($rows) ?> thiết bị</span>
         <?php endif; ?>
         <?php if ($isLocked): ?><span class="ktkt-badge ktkt-badge-locked no-print"><i class="fas fa-lock" aria-hidden="true"></i> Đang khóa</span><?php endif; ?>
     </div>
-    <p class="ktkt-note no-print">Dữ liệu bảng tạm; chưa liên kết hồ sơ hoặc kết quả thực hiện.</p>
     <?php if ($isLocked): ?>
         <div class="ktkt-banner no-print">
             <i class="fas fa-lock" aria-hidden="true"></i> Kế hoạch năm 2027 đang khóa, chỉ xem.

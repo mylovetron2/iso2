@@ -205,6 +205,8 @@ class KeHoachBaoDuongDinhKyController
             $years = $this->getAvailableYears();
             $donviChinhOptions = $this->getAvailableDonViChinh($nam);
             $donviPhuOptions = $this->getAvailableDonViChinh($nam, 'donvi_lam_phu');
+            $canImportPvtBddk = hasPermission('kehoach_kiemdinh_doi.view')
+                && ($this->isAdmin() || strtoupper($this->getUserMadv()) === 'PVT');
             require_once __DIR__ . '/../views/kehoachbaoduongdinhky/index.php';
         } catch (Exception $e) {
             error_log("Error in KeHoachBaoDuongDinhKyController::index: " . $e->getMessage());

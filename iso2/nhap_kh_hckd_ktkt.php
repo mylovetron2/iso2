@@ -85,7 +85,7 @@ $h = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBS
 </head>
 <body>
 <div class="no-print">
-  <p><a href="kehoach_thietbi_2026.php">&larr; Kế hoạch hiệu chuẩn/kiểm định</a> | <a href="nhap_kh_hckd_dvlth.php">Đội ĐVLTH (import Excel)</a></p>
+  <p><a href="kehoach_thietbi_2026.php">&larr; Kế hoạch hiệu chuẩn/kiểm định</a> | <a href="nhap_kh_hckd_dvlth.php">Đội ĐVLTH (import Excel)</a> | <a href="nhap_kh_baoduong_ktkt.php">Nhập bảo dưỡng KTKT</a></p>
   <form method="get">Năm: <input type="number" name="nam" value="<?= $h($nam) ?>"> <button>Mở</button></form>
   <?php if ($err !== ''): ?><p class="err" role="alert"><?= $h($err) ?></p><?php endif; ?>
   <?php if ($msg !== ''): ?><p class="ok" role="status"><?= $h($msg) ?></p><?php endif; ?>

@@ -222,6 +222,16 @@ final class KeHoachNamTiepMonthlyPrintTest extends TestCase
         self::assertSame('Đội Thử vỉa', $name->invoke($controller));
         $unitProperty->setValue($controller, 'TH');
         self::assertSame('Đội Địa vật lý tổng hợp', $name->invoke($controller));
+        $unitProperty->setValue($controller, 'PVT');
+        self::assertSame('Ban Vật tư-Hậu cần', $name->invoke($controller));
+        $previousGet = $_GET;
+        $_GET['bophan'] = 'PVT';
+        $unitProperty->setValue($controller, 'TH');
+        self::assertSame('Ban Vật tư-Hậu cần', $name->invoke($controller));
+        $_GET = $previousGet;
+        $unitLabel = new ReflectionMethod(KeHoachBaoDuongNamTiepController::class, 'unitLabel');
+        $unitLabel->setAccessible(true);
+        self::assertSame('Ban Vật tư-Hậu cần', $unitLabel->invoke($controller, 'PVT'));
         $unitProperty->setValue($controller, '');
         self::assertSame('', $name->invoke($controller));
         $unitProperty->setValue($controller, 'UNKNOWN');

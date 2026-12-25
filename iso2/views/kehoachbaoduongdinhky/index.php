@@ -34,6 +34,12 @@ require_once __DIR__ . '/../layouts/header.php';
                 <i class="fas fa-file-import mr-1"></i> Import Excel bảng tạm
             </a>
             <?php endif; ?>
+
+            <?php if (!empty($canImportPvtBddk)): ?>
+            <a href="nhap_kh_baoduong_pvt.php?nam=2027" class="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded text-sm">
+                <i class="fas fa-file-excel mr-1"></i> Nhập Excel BDDK PVT
+            </a>
+            <?php endif; ?>
             
             <?php if (false && hasPermission('kehoachbaoduong.create')): ?>
             <a href="kehoachbaoduongdinhky.php?action=import" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded text-sm">

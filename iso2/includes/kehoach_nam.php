@@ -67,6 +67,7 @@ function kehoachPrintBoPhanLabel(string $value): string
         case 'TV': return 'Đội Thử vỉa';
         case 'KTKT': return 'Đội Kiểm tra khai thác';
         case 'KHI': return 'Đội Carota Khí';
+        case 'PVT': return 'Ban Vật tư-Hậu cần';
         case 'ĐVLTH':
         case 'DVLTH':
         case '__DVL_TONGHOP__': return 'Đội Địa vật lý Tổng hợp';

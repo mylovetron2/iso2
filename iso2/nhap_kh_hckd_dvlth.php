@@ -116,7 +116,7 @@ $br = static fn(string $v): string => nl2br($h($v), false);
 </head>
 <body>
 <div class="no-print">
-  <p><a href="kehoach_thietbi_2026.php">&larr; Kế hoạch hiệu chuẩn/kiểm định</a> | <a href="nhap_kh_hckd_ktkt.php">Đội KTKT</a></p>
+  <p><a href="kehoach_thietbi_2026.php">&larr; Kế hoạch hiệu chuẩn/kiểm định</a> | <a href="nhap_kh_hckd_ktkt.php">Đội KTKT</a> | <a href="nhap_kh_baoduong_dvlth.php">Nhập bảo dưỡng ĐVLTH</a></p>
   <form method="get">Năm: <input type="number" name="nam" value="<?= $h($nam) ?>"> <button>Mở</button></form>
   <?php if ($err !== ''): ?><p class="err" role="alert"><?= $h($err) ?></p><?php endif; ?>
   <?php if ($msg !== ''): ?><p class="ok" role="status"><?= $h($msg) ?></p><?php endif; ?>

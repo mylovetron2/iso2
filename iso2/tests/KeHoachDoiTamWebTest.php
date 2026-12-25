@@ -108,7 +108,10 @@ PHP);
     public function testKtktShowsEditableStagedDataAndRejectsInvalidCsrf(): void
     {
         $html = $this->request('GET', 'nam=2027');
-        self::assertStringContainsString('Dữ liệu bảng tạm', $html);
+        self::assertStringNotContainsString('Phiên bản 1', $html);
+        self::assertStringNotContainsString('Bản nháp', $html);
+        self::assertStringNotContainsString('Dữ liệu bảng tạm; chưa liên kết hồ sơ hoặc kết quả thực hiện.', $html);
+        self::assertStringContainsString('1 thiết bị', $html);
         self::assertStringContainsString('&lt;Thiết bị&gt;', $html);
         self::assertStringContainsString('006', $html);
         self::assertSame(3, substr_count($html, 'class="ktkt-month ktkt-month-on"'));
@@ -124,7 +127,7 @@ PHP);
 
     public function testAdminCanSelectKtktAndMissingVersionIsReported(): void
     {
-        self::assertStringContainsString('Dữ liệu bảng tạm', $this->request('GET', 'nam=2027&bophansh=KTKT', [], true));
+        self::assertStringContainsString('1 thiết bị', $this->request('GET', 'nam=2027&bophansh=KTKT', [], true));
         $db = new PDO('sqlite:' . $this->dbFile);
         $db->exec('DELETE FROM kh_tam_file');
         self::assertStringContainsString('Chưa có kế hoạch tạm KTKT năm 2027', $this->request('GET', 'nam=2027'));

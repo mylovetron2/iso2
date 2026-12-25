@@ -399,6 +399,18 @@ if (file_exists($dbSelectionFile)) {
                                 <i class="fas fa-calendar-alt mr-2"></i> Kế hoạch bảo dưỡng định kỳ
                             </a>
                         </li>
+                        <?php if (hasRole(ROLE_ADMIN)): ?>
+                        <li>
+                            <a href="<?php echo appUrl('nhap_kh_baoduong_dvlth.php'); ?>" class="flex items-center px-3 py-2 rounded hover:bg-blue-500 bg-blue-800/80">
+                                <i class="fas fa-file-excel mr-2"></i> Nhập Excel bảo dưỡng ĐVLTH
+                            </a>
+                        </li>
+                        <li>
+                            <a href="<?php echo appUrl('nhap_kh_baoduong_ktkt.php'); ?>" class="flex items-center px-3 py-2 rounded hover:bg-blue-500 bg-blue-800/80">
+                                <i class="fas fa-file-excel mr-2"></i> Nhập Excel bảo dưỡng KTKT
+                            </a>
+                        </li>
+                        <?php endif; ?>
                         <li>
                             <a href="<?php echo appUrl('homay.php'); ?>" class="flex items-center px-3 py-2 rounded hover:bg-blue-500 bg-blue-800/80">
                                 <i class="fas fa-layer-group mr-2"></i> Quản lý họ máy

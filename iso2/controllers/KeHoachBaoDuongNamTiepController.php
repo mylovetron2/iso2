@@ -3,10 +3,12 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/KeHoachBaoDuongDinhKyController.php';
 require_once __DIR__ . '/../includes/bddk_temp_match.php';
+require_once __DIR__ . '/../includes/kh_tam_baoduong_nam_tiep.php';
 
 /**
  * Lập kế hoạch bảo dưỡng định kỳ cho năm kế tiếp (2027),
  * lấy danh sách thiết bị và kết quả thực hiện năm 2026 làm tham khảo.
+ * Đội KTKT / ĐVLTH và Ban PVT đã import Excel thì kế hoạch của đơn vị được đọc và sửa trong bảng tạm.
  */
 class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
 {
@@ -48,8 +50,11 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
 
         $rows = $this->withQuarterMarks($rows);
+        $stagedRows = array_filter($rows, fn(array $row): bool => $this->isStagedId($row['plan']['id'] ?? 0));
+        $nhomLoaiOptions = array_values(array_unique(array_merge($nhomLoaiOptions, $this->collectNhomLoai($stagedRows))));
         $sortWarning = null;
-        if ($isDvlthTeam) {
+        // Dòng từ bảng tạm ĐVLTH đã có STT và đúng thứ tự file Excel.
+        if ($isDvlthTeam && !in_array('ĐVLTH', $this->stagedTeamNames, true)) {
             try {
                 $tempRows = $this->loadBddkTempRows();
             } catch (PDOException $e) {
@@ -107,7 +112,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             }
         }
         $total = count($rows);
-        $donViOptions = ['KTKT', 'ĐVLTH', 'CNM', 'RDNGA', 'XSCTBĐVL', 'TV'];
+        $donViOptions = ['KTKT', 'ĐVLTH', 'CNM', 'RDNGA', 'XSCTBĐVL', 'TV', 'PVT'];
 
         require __DIR__ . '/../views/kehoachbaoduongdinhky/ke_hoach_nam_tiep.php';
     }
@@ -306,7 +311,11 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $options = [];
         foreach (array_keys($codes) as $code) {
             $name = $names[$code] ?? '';
-            $options[$code] = $name !== '' && $name !== $code ? $code . ' - ' . $name : $code;
+            if (strtoupper(trim($code)) === 'PVT') {
+                $options[$code] = 'Ban Vật tư-Hậu cần';
+            } else {
+                $options[$code] = $name !== '' && $name !== $code ? $code . ' - ' . $name : $code;
+            }
         }
         ksort($options);
         return $options;
@@ -966,14 +975,21 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         if (in_array($upper, ['CNM', 'RDNGA', 'XSCTBDVL'], true)) {
             return 'XSCTBĐVL';
         }
+        if ($upper === 'PVT') {
+            return 'Ban Vật tư-Hậu cần';
+        }
         return $upper === 'DVLTH' ? 'ĐVLTH' : $value;
     }
 
     private function teamName(): string
     {
-        $madv = strtoupper($this->getUserMadv());
+        $boPhanFilter = strtoupper(trim((string)($_GET['bophan'] ?? '')));
+        $madv = $boPhanFilter !== '' ? $boPhanFilter : strtoupper($this->getUserMadv());
         if ($madv === 'KTKT') {
             return 'Đội Kiểm tra khai thác';
+        }
+        if ($madv === 'PVT') {
+            return 'Ban Vật tư-Hậu cần';
         }
         return in_array($madv, ['TH', 'CNC', 'DVLTH'], true) ? 'Đội Địa vật lý tổng hợp' : '';
     }
@@ -981,12 +997,12 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     private function monthlyPrintTeamName(): string
     {
         $madv = $this->getUserMadv();
-        if ($madv === '') {
-            return '';
-        }
         $name = $this->teamName();
         if ($name !== '') {
             return $name;
+        }
+        if ($madv === '') {
+            return '';
         }
         $stmt = $this->db->prepare('SELECT tendv FROM donvi_iso WHERE TRIM(madv) = :madv LIMIT 1');
         $stmt->execute([':madv' => $madv]);
@@ -1009,6 +1025,11 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
 
         try {
+            if ($this->isStagedId($input['plan_id'] ?? 0)) {
+                $this->saveStaged((int)$input['plan_id'], [
+                    'qui_1' => $quarters[1], 'qui_2' => $quarters[2], 'qui_3' => $quarters[3], 'qui_4' => $quarters[4],
+                ]);
+            }
             $plan = $this->resolvePlan((int)($input['plan_id'] ?? 0), (int)($input['ref_id'] ?? 0), $quarters);
             if ($plan === null) {
                 $this->jsonResponse(['success' => false, 'message' => 'Không tìm thấy thiết bị hoặc bạn không có quyền'], 404);
@@ -1076,6 +1097,9 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
 
         try {
+            if ($this->isStagedId($input['plan_id'] ?? 0)) {
+                $this->saveStaged((int)$input['plan_id'], ['donvi_chinh' => $chinh, 'donvi_phu' => $phu]);
+            }
             $plan = $this->resolvePlan(
                 (int)($input['plan_id'] ?? 0),
                 (int)($input['ref_id'] ?? 0),
@@ -1115,6 +1139,9 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
 
         try {
+            if ($this->isStagedId($input['plan_id'] ?? 0)) {
+                $this->saveStaged((int)$input['plan_id'], ['ghi_chu' => $ghiChu]);
+            }
             $plan = $this->resolvePlan(
                 (int)($input['plan_id'] ?? 0),
                 (int)($input['ref_id'] ?? 0),
@@ -1208,7 +1235,206 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     {
         $refFetched = $this->loadHoSoExecutionInfo($this->fetchPlans(self::NAM_THAM_KHAO, $search));
         $targetFetched = $this->fetchPlans(self::NAM_KE_HOACH, $search);
-        return self::pairRows($refFetched, $targetFetched, $this->protectedPlanIds($targetFetched));
+        $rows = self::pairRows($refFetched, $targetFetched, $this->protectedPlanIds($targetFetched));
+
+        $staged = $this->loadStagedTeams();
+        $this->stagedTeamNames = array_keys($staged);
+        if ($staged === []) {
+            return $rows;
+        }
+        // Ghép tham khảo trên toàn bộ danh sách vì tên trong Excel có thể khác tên trong danh mục.
+        $allRefs = $search === '' ? $refFetched
+            : $this->loadHoSoExecutionInfo($this->fetchPlans(self::NAM_THAM_KHAO, ''));
+        return $this->replaceWithStagedRows($rows, $staged, $allRefs, $search);
+    }
+
+    private array $stagedTeamNames = [];
+
+    private function loadStagedTeams(): array
+    {
+        if ($this->isAdmin()) {
+            $teams = ['ĐVLTH', 'KTKT', 'PVT'];
+        } else {
+            $team = khTamBdDoi($this->getUserMadv());
+            $teams = $team === null ? [] : [$team];
+        }
+        return $teams === [] ? [] : khTamBdTheoDoi($this->db, self::NAM_KE_HOACH, $teams);
+    }
+
+    /** Thay toàn bộ dòng của các đội đã import bằng dòng trong bảng tạm, theo thứ tự file Excel. */
+    private function replaceWithStagedRows(array $rows, array $staged, array $refPlans, string $search): array
+    {
+        $teamOf = static function (array $plan): string {
+            $madv = trim((string)($plan['device_madv'] ?? ''));
+            return (string)khTamBdDoi($madv !== '' ? $madv : (string)($plan['donvi_lam_phu'] ?? ''));
+        };
+        $rows = array_values(array_filter($rows, static fn(array $row): bool => !isset($staged[$teamOf($row['plan'] ?? $row['ref'])])));
+
+        $refs = [];
+        foreach (self::mergeByDevice($refPlans, true) as $ref) {
+            $refs[$teamOf($ref)][] = $ref;
+        }
+        foreach ($staged as $team => $items) {
+            $plans = array_map(static fn(array $item): array => khTamBdPlan($item, $team), $items);
+            $matched = khTamBdGhepThamKhao($plans, $refs[$team] ?? []);
+            foreach ($plans as $i => $plan) {
+                if ($search !== '' && mb_stripos($plan['ten_thietbi'], $search, 0, 'UTF-8') === false
+                    && mb_stripos($plan['so_serial'], $search, 0, 'UTF-8') === false) {
+                    continue;
+                }
+                $ref = $matched[$i] ?? null;
+                if ($plan['mamay'] === '') {
+                    $plan['mamay'] = (string)($ref['mamay'] ?? '');
+                }
+                $rows[] = ['ref' => $ref, 'plan' => $plan, 'temp_stt' => $team === 'ĐVLTH' ? $items[$i]['stt'] : null];
+            }
+        }
+        return $rows;
+    }
+
+    private function isStagedId(mixed $id): bool
+    {
+        return is_numeric($id) && (int)$id > KH_BD_TAM_ID;
+    }
+
+    /** Dòng bảng tạm thuộc bản import mới nhất của đội mà người dùng được xem. */
+    private function findStagedRow(int $id): ?array
+    {
+        foreach ($this->loadStagedTeams() as $team => $items) {
+            foreach ($items as $item) {
+                if (KH_BD_TAM_ID + (int)$item['id'] === $id) {
+                    return $item + ['team' => $team];
+                }
+            }
+        }
+        return null;
+    }
+
+    private function requireStagedRow(int $id): array
+    {
+        $row = $this->findStagedRow($id);
+        if ($row === null) {
+            $this->jsonResponse(['success' => false, 'message' => 'Không tìm thấy dòng kế hoạch hoặc đã có bản import mới. Hãy tải lại trang.'], 404);
+        }
+        return $row;
+    }
+
+    private function updateStagedRow(array $row, array $values): void
+    {
+        // Màu gốc trong Excel không còn đúng khi người dùng đổi ký hiệu quý.
+        for ($q = 1; $q <= 4; $q++) {
+            if (isset($values["qui_$q"]) && trim((string)$row["qui_$q"]) !== $values["qui_$q"]) {
+                $values["mau_qui_$q"] = null;
+            }
+        }
+        $set = [];
+        $params = [':id' => (int)$row['id']];
+        foreach ($values as $column => $value) {
+            $set[] = "$column = :$column";
+            $params[":$column"] = $value;
+        }
+        $this->db->prepare('UPDATE kh_tam_baoduong SET ' . implode(', ', $set) . ' WHERE id = :id')->execute($params);
+        $this->logStaged('UPDATE', (int)$row['id'], array_intersect_key($row, $values), $values);
+    }
+
+    private function saveStaged(int $id, array $values): void
+    {
+        $this->updateStagedRow($this->requireStagedRow($id), $values);
+        $this->jsonResponse(['success' => true, 'plan_id' => $id]);
+    }
+
+    private function logStaged(string $action, int $rowId, ?array $old, ?array $new): void
+    {
+        require_once __DIR__ . '/../includes/ActivityLogger.php';
+        (new ActivityLogger($this->db))->log('kh_tam_baoduong', $action, $rowId, $old, $new);
+    }
+
+    private function saveStagedDevice(int $id, array $input): void
+    {
+        foreach (['tenvt', 'somay', 'mamay', 'nam_sx'] as $field) {
+            if (!isset($input[$field]) || !is_string($input[$field])) {
+                throw new InvalidArgumentException('Dữ liệu thiết bị không hợp lệ');
+            }
+        }
+        $row = $this->requireStagedRow($id);
+        $ten = trim($input['tenvt']);
+        $serial = trim($input['somay']);
+        $maMay = trim($input['mamay']);
+        $nhomLoai = isset($input['nhom_loai']) && is_string($input['nhom_loai']) && $this->hasNhomLoai()
+            ? trim($input['nhom_loai']) : null;
+        // Cột latin1 lưu UTF-8 nên giới hạn tính theo byte.
+        if ($ten === '' || strlen($ten) > 500 || strlen($serial) > 255 || strlen($maMay) > 255 || strlen((string)$nhomLoai) > 255) {
+            throw new InvalidArgumentException('Tên thiết bị không được trống hoặc dữ liệu quá dài');
+        }
+        $values = ['ten_thietbi' => $ten, 'so_may' => $serial];
+        $ngay = $this->parseManufacturingYear($input['nam_sx']);
+        $values['nam_sx'] = $ngay === null ? '' : substr($ngay, 0, 4);
+        if ($nhomLoai !== null && $nhomLoai !== khTamBdNhomLoai((string)$row['nhom'])) {
+            $values['nhom'] = $nhomLoai;
+        }
+        // Mã máy đang hiển thị có thể lấy từ tham khảo năm trước; chỉ lưu khi người dùng sửa.
+        if ($maMay !== $this->displayedStagedPlan($id)['mamay']) {
+            $values['ma_may'] = $maMay;
+        }
+        $this->updateStagedRow($row, $values);
+
+        $plan = $this->displayedStagedPlan($id);
+        $this->jsonResponse(['success' => true, 'staged' => true, 'device' => $this->stagedDevice($plan)]);
+    }
+
+    private function displayedStagedPlan(int $id): array
+    {
+        foreach ($this->buildRows('') as $row) {
+            if ((int)($row['plan']['id'] ?? 0) === $id) {
+                return $row['plan'];
+            }
+        }
+        $this->jsonResponse(['success' => false, 'message' => 'Không tìm thấy dòng kế hoạch. Hãy tải lại trang.'], 404);
+    }
+
+    private function stagedDevice(array $plan): array
+    {
+        return [
+            'stt' => $plan['id'], 'tenvt' => $plan['ten_thietbi'], 'somay' => $plan['so_serial'], 'mamay' => $plan['mamay'],
+            'nhom_loai' => $plan['nhom_loai'], 'ngayktsd' => $plan['ngayktsd'], 'madv' => $plan['device_madv'],
+        ];
+    }
+
+    private function addStagedRow(string $team, array $items, array $data, array $quarters): void
+    {
+        foreach (['ten' => 500, 'serial' => 255, 'mamay' => 255, 'nhom_loai' => 255] as $field => $max) {
+            if (strlen($data[$field]) > $max) {
+                $this->jsonResponse(['success' => false, 'message' => 'Dữ liệu nhập quá dài'], 422);
+            }
+        }
+        $key = $this->planKeys(['ten_thietbi' => $data['ten'], 'so_serial' => $data['serial']]);
+        $line = $stt = 0;
+        $nhom = $data['nhom_loai'];
+        foreach ($items as $item) {
+            if ($this->planKeys(['ten_thietbi' => $item['ten_thietbi'], 'so_serial' => $item['so_may']]) === $key) {
+                $this->jsonResponse(['success' => false, 'message' => 'Thiết bị này đã có trong danh sách'], 409);
+            }
+            $line = max($line, (int)$item['dong_excel']);
+            $stt = max($stt, (int)$item['stt']);
+            if ($data['nhom_loai'] !== '' && khTamBdNhomLoai((string)$item['nhom']) === $data['nhom_loai']) {
+                $nhom = (string)$item['nhom'];
+            }
+        }
+        $file = khTamBdBanMoiNhat($this->db, self::NAM_KE_HOACH, $team);
+        $values = [
+            'file_id' => (int)$file['id'], 'dong_excel' => $line + 1, 'stt' => (string)($stt + 1), 'nhom' => $nhom,
+            'ten_thietbi' => $data['ten'], 'so_may' => $data['serial'], 'nam_sx' => $data['nam_sx'],
+            'donvi_chinh' => $data['chinh'], 'donvi_phu' => $data['phu'], 'ghi_chu' => $data['ghi_chu'],
+            'qui_1' => $quarters[1], 'qui_2' => $quarters[2], 'qui_3' => $quarters[3], 'qui_4' => $quarters[4],
+        ];
+        if ($data['mamay'] !== '') {
+            $values['ma_may'] = $data['mamay'];
+        }
+        $this->db->prepare('INSERT INTO kh_tam_baoduong (' . implode(', ', array_keys($values)) . ') VALUES ('
+            . implode(', ', array_fill(0, count($values), '?')) . ')')->execute(array_values($values));
+        $rowId = (int)$this->db->lastInsertId();
+        $this->logStaged('INSERT', $rowId, null, $values);
+        $this->jsonResponse(['success' => true, 'plan_id' => KH_BD_TAM_ID + $rowId, 'device_created' => false]);
     }
 
     /**
@@ -1350,6 +1576,16 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             $this->jsonResponse(['success' => false, 'message' => 'Thiết bị không hợp lệ'], 422);
         }
         try {
+            if ($this->isStagedId($id)) {
+                $plan = $this->displayedStagedPlan($id);
+                $sameTeam = array_filter($this->buildRows(''), fn(array $row): bool => $this->isStagedId($row['plan']['id'] ?? 0)
+                    && $row['plan']['device_madv'] === $plan['device_madv']);
+                $this->jsonResponse([
+                    'success' => true, 'device' => $this->stagedDevice($plan),
+                    'nhom_loai_options' => $this->collectNhomLoai($sameTeam),
+                    'has_nhom_loai' => $this->hasNhomLoai(),
+                ]);
+            }
             $device = $this->findEditableDevice($id);
             if ($device === null) {
                 $this->jsonResponse(['success' => false, 'message' => 'Không tìm thấy thiết bị hoặc bạn không có quyền'], 404);
@@ -1373,6 +1609,9 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             $this->jsonResponse(['success' => false, 'message' => 'Thiết bị không hợp lệ'], 422);
         }
         try {
+            if ($this->isStagedId($id)) {
+                $this->saveStagedDevice($id, $input);
+            }
             $this->db->beginTransaction();
             $device = $this->findEditableDevice($id, true);
             if ($device === null) {
@@ -1419,7 +1658,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
         $ngay = $this->parseManufacturingYear($input['nam_sx']);
         $currentDate = $device['ngayktsd'];
-        if ($ngay === null || substr((string)$currentDate, 0, 4) === substr($ngay, 0, 4)) {
+        $ngay = $ngay === null ? '1970-01-01' : $ngay;
+        if (substr((string)$currentDate, 0, 4) === substr($ngay, 0, 4)) {
             $ngay = $currentDate;
         }
         if ($serial !== (string)$device['somay']) {
@@ -1500,6 +1740,16 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
 
         try {
+            // Admin thêm dòng cho đội nào thì theo ĐV Phụ, không chọn thì theo đơn vị của tài khoản.
+            $team = ($this->isAdmin() ? khTamBdDoi($phu) : null) ?? khTamBdDoi($this->getUserMadv());
+            $staged = $team === null ? [] : $this->loadStagedTeams();
+            if (isset($staged[$team])) {
+                $this->addStagedRow($team, $staged[$team], [
+                    'ten' => $ten, 'serial' => $serial, 'mamay' => $maMay, 'nhom_loai' => $nhomLoai,
+                    'nam_sx' => $ngayKtsd === null ? '' : substr($ngayKtsd, 0, 4),
+                    'chinh' => $chinh, 'phu' => $phu, 'ghi_chu' => $ghiChu,
+                ], $quarters);
+            }
             $thietbiId = $this->findThietbiId($ten, $serial);
             $deviceExistsElsewhere = $thietbiId === null && !$this->isAdmin()
                 && $this->findThietbiId($ten, $serial, false) !== null;
@@ -1590,6 +1840,12 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
 
         try {
+            if ($this->isStagedId($planId)) {
+                $row = $this->requireStagedRow((int)$planId);
+                $this->db->prepare('DELETE FROM kh_tam_baoduong WHERE id = ?')->execute([$row['id']]);
+                $this->logStaged('DELETE', (int)$row['id'], $row, null);
+                $this->jsonResponse(['success' => true, 'plan_id' => (int)$planId]);
+            }
             $this->db->beginTransaction();
             $params = [':id' => $planId, ':nam' => self::NAM_KE_HOACH];
             $sql = 'SELECT * FROM ke_hoach_bao_duong_dinh_ky_iso WHERE id = :id AND nam = :nam';
