@@ -310,7 +310,11 @@ header('Cache-Control: max-age=0');
                         }
                         $plannedMonths = kehoachPrintThreeMonthWindows(array_keys($plannedMonths));
                         $ten = (string)$item['ten_thietbi'];
-                        foreach (['ten_moi' => 'Tên mới OH', 'ghi_chu' => 'Ghi chú', 'ghi_chu_thang' => 'Ghi chú tháng'] as $key => $label) {
+                        $kyHieu = $unit === 'ĐVLTH' ? (string)($item['ten_moi'] ?? '') : (string)($item['ky_hieu'] ?? '');
+                        $tenFields = ['ghi_chu' => 'Ghi chú', 'ghi_chu_thang' => 'Ghi chú tháng'];
+                        if ($unit !== 'ĐVLTH') $tenFields = ['ten_moi' => 'Tên mới OH'] + $tenFields;
+                        if ($unit === 'ĐVLTH' && $plannedMonths === []) unset($tenFields['ghi_chu_thang']);
+                        foreach ($tenFields as $key => $label) {
                             if (trim((string)($item[$key] ?? '')) !== '') $ten .= "\n" . $label . ': ' . $item[$key];
                         }
                         $hang = (string)($item['hang_sx'] ?? '');
@@ -329,7 +333,7 @@ header('Cache-Control: max-age=0');
                 <?php if ($stagedExport): ?>
                 <td><?= htmlspecialchars((string)($item['stt'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
                 <td><?= nl2br(htmlspecialchars($ten, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
-                <td><?= nl2br(htmlspecialchars((string)($item['ky_hieu'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
+                <td><?= nl2br(htmlspecialchars($kyHieu, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
                 <td><?= nl2br(htmlspecialchars((string)($item['so_may'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
                 <td><?= nl2br(htmlspecialchars($hang, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
                 <td><?= nl2br(htmlspecialchars((string)($item['noi_thuc_hien'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
@@ -341,13 +345,17 @@ header('Cache-Control: max-age=0');
                 <td><?= htmlspecialchars((string)($item['hangsx'] ?? '')) ?></td>
                 <td><?= htmlspecialchars((string)($item['donvi_thuchien'] ?? '')) ?></td>
                 <?php endif; ?>
-                <?php for ($month = 1; $month <= 12; $month++): ?>
-                    <?php if (isset($plannedMonths[$month])): ?>
-                        <td class="plan" bgcolor="#D3D3D3" width="<?= $colWidths['thang'] ?>%">&nbsp;</td>
-                    <?php else: ?>
-                        <td width="<?= $colWidths['thang'] ?>%">&nbsp;</td>
-                    <?php endif; ?>
-                <?php endfor; ?>
+                <?php if ($stagedExport && $unit === 'ĐVLTH' && $plannedMonths === []): ?>
+                    <td colspan="12" width="<?= 12 * $colWidths['thang'] ?>%"><?= nl2br(htmlspecialchars((string)($item['ghi_chu_thang'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
+                <?php else: ?>
+                    <?php for ($month = 1; $month <= 12; $month++): ?>
+                        <?php if (isset($plannedMonths[$month])): ?>
+                            <td class="plan" bgcolor="#D3D3D3" width="<?= $colWidths['thang'] ?>%">&nbsp;</td>
+                        <?php else: ?>
+                            <td width="<?= $colWidths['thang'] ?>%">&nbsp;</td>
+                        <?php endif; ?>
+                    <?php endfor; ?>
+                <?php endif; ?>
                 <td><?= nl2br(htmlspecialchars((string)($item[$stagedExport ? 'chu_so_huu' : 'chusohuu'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
             </tr>
             <?php endforeach; ?>

@@ -260,6 +260,7 @@ require __DIR__ . '/../layouts/header.php';
                                             <?php endforeach; ?>><i class="fas fa-edit" aria-hidden="true"></i></button>
                                         <button type="button" class="ktkt-copy ktkt-icon" style="background:#64748b" title="Sao chép" aria-label="Sao chép"><i class="fas fa-copy" aria-hidden="true"></i></button>
                                         <button type="button" class="ktkt-clear ktkt-icon" style="background:#dc2626" title="Xóa kế hoạch" aria-label="Xóa kế hoạch"><i class="fas fa-eraser" aria-hidden="true"></i></button>
+                                        <button type="button" class="ktkt-delete-device ktkt-icon" style="background:#991b1b" title="Xóa thiết bị" aria-label="Xóa thiết bị"><i class="fas fa-trash" aria-hidden="true"></i></button>
                                     </td>
                                 <?php endif; ?>
                             </tr>
@@ -363,6 +364,7 @@ require __DIR__ . '/../layouts/header.php';
                             input.closest('td').classList.remove('ktkt-month-on');
                         });
                     }
+                    document.querySelectorAll('[form="' + form.id + '"][name="months[]"]').forEach(input => { input.defaultChecked = input.checked; });
                     dirty.delete(form);
                     form.closest('tr').classList.remove('ktkt-dirty');
                     showDirty();
@@ -372,6 +374,15 @@ require __DIR__ . '/../layouts/header.php';
                     const row = form.closest('tr');
                     row.querySelectorAll('input[form="' + form.id + '"], textarea[form="' + form.id + '"]').forEach(input => {
                         input.addEventListener('input', () => {
+                            if (input.type === 'checkbox' && input.checked) {
+                                const checked = [...row.querySelectorAll('input[name="months[]"]:checked')];
+                                // Dòng cũ hơn 2 tháng được giữ; chỉ chặn việc chọn thêm tháng mới.
+                                if (checked.length > <?= KEHOACH_MAX_PLAN_MONTHS ?> && checked.some(box => !box.defaultChecked)) {
+                                    input.checked = false;
+                                    message('Chỉ được chọn tối đa <?= KEHOACH_MAX_PLAN_MONTHS ?> tháng (2 đợt). Hãy bỏ bớt tháng trước.', true);
+                                    return;
+                                }
+                            }
                             dirty.add(form);
                             row.classList.add('ktkt-dirty');
                             showDirty();
@@ -388,6 +399,22 @@ require __DIR__ . '/../layouts/header.php';
                         if (saving || !confirm('Xóa các tháng và nơi thực hiện của thiết bị này? Thiết bị vẫn được giữ lại.')) return;
                         saving = true;
                         try { message(await saveRow(form, true)); } catch (error) { message(error.message, true); } finally { saving = false; }
+                    });
+                    row.querySelector('.ktkt-delete-device').addEventListener('click', async () => {
+                        if (saving) return;
+                        if (dirty.size) { message('Hãy lưu các dòng đã sửa trước khi xóa thiết bị.', true); return; }
+                        if (!confirm('Xóa thiết bị và các kế hoạch liên quan? Nếu dòng chưa liên kết danh mục, chỉ dòng bảng tạm bị xóa. Thao tác không thể hoàn tác.')) return;
+                        saving = true;
+                        const data = new FormData(form);
+                        data.set('action', 'delete');
+                        try {
+                            const result = await send(data);
+                            alert(result.message);
+                            window.location.reload();
+                        } catch (error) {
+                            message(error.message, true);
+                            saving = false;
+                        }
                     });
                 });
                 document.getElementById('ktkt-save-all').addEventListener('click', async () => {

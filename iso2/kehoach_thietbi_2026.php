@@ -183,6 +183,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_toggle_lock'])) 
 // Thêm thiết bị mới vào danh mục thietbihckd_iso (trang Đội: chỉ cho bộ phận của người dùng)
 $canAddDevice = $teamMode ? ($teamScope === null || !empty($teamScope)) : hasPermission('thietbi.create');
 $canEditDevice = $teamMode ? ($teamScope === null || !empty($teamScope)) : (hasPermission('thietbi.edit') || hasAdminAccount());
+$deleteDeviceCsrf = $teamMode ? ($_SESSION['kehoach_doi_delete_device_csrf'] ??= bin2hex(random_bytes(32))) : '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_delete_device'])) {
+    if (ob_get_level()) ob_clean();
+    header('Content-Type: application/json; charset=UTF-8');
+    try {
+        if (!$teamMode || !is_string($_POST['csrf'] ?? null) || !hash_equals($deleteDeviceCsrf, $_POST['csrf'])) {
+            http_response_code(403);
+            throw new DomainException('Phiên không hợp lệ hoặc bạn không có quyền xóa thiết bị.');
+        }
+        $stt = filter_var($_POST['stt'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($stt === false || $stt === null) {
+            http_response_code(400);
+            throw new InvalidArgumentException('Thiếu mã thiết bị hợp lệ.');
+        }
+        if (($denied = $teamDenied($stt)) !== null) {
+            http_response_code(403);
+            throw new DomainException($denied);
+        }
+        require_once __DIR__ . '/includes/kehoach_doi_xoa.php';
+        $db->beginTransaction();
+        keHoachDoiXoaThietBi($db, $logger, $stt, $teamScope);
+        $db->commit();
+        echo json_encode(['success' => true, 'message' => 'Đã xóa thiết bị và các kế hoạch liên quan.'], JSON_UNESCAPED_UNICODE);
+    } catch (DomainException | InvalidArgumentException $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        if (http_response_code() < 400) http_response_code(409);
+        echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        error_log('Delete team plan device: ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode(['success' => false, 'message' => 'Không thể xóa thiết bị. Vui lòng kiểm tra nhật ký lỗi.'], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
 $pvtImportCsrf = $pvtImportPage
     ? ($_SESSION['kehoach_pvt_import_csrf'] ??= bin2hex(random_bytes(32)))
     : '';
@@ -256,17 +291,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_add_device'])) {
         $message = 'Kế hoạch năm ' . $nam . ' đang bị khóa!';
     } elseif ($teamMode && !in_array($nam, $planYears, true)) {
         $message = 'Năm ' . $nam . ' chưa được quản trị viên tạo kế hoạch';
-    } elseif ($device['tenthietbi'] === '' || $device['somay'] === '' || $device['bophansh'] === '') {
-        $message = 'Tên thiết bị, số máy và bộ phận sử dụng không được để trống';
+    } elseif ($device['tenthietbi'] === '' || (!$teamMode && $device['somay'] === '') || $device['bophansh'] === '') {
+        $message = $teamMode ? 'Tên thiết bị và bộ phận sử dụng không được để trống'
+            : 'Tên thiết bị, số máy và bộ phận sử dụng không được để trống';
     } elseif ($teamScope !== null && !in_array(strtoupper($device['bophansh']), $teamScope, true)) {
         $message = 'Chỉ được thêm thiết bị thuộc bộ phận của bạn';
     }
 
     if ($message === null) {
         try {
-            $stmt = $db->prepare("SELECT stt FROM thietbihckd_iso WHERE mavattu = :mavattu AND somay = :somay LIMIT 1");
-            $stmt->execute([':mavattu' => $device['mavattu'], ':somay' => $device['somay']]);
-            if ($stmt->fetchColumn() !== false) {
+            $duplicate = false;
+            if ($device['somay'] !== '') {
+                $stmt = $db->prepare("SELECT stt FROM thietbihckd_iso WHERE mavattu = :mavattu AND somay = :somay LIMIT 1");
+                $stmt->execute([':mavattu' => $device['mavattu'], ':somay' => $device['somay']]);
+                $duplicate = $stmt->fetchColumn() !== false;
+            }
+            if ($duplicate) {
                 $message = 'Thiết bị có mã vật tư và số máy này đã tồn tại';
             } else {
                 $columns = array_keys($device);
@@ -1683,6 +1723,17 @@ require_once __DIR__ . '/views/layouts/header.php';
                                                 style="border:none; background:#dc3545; color:white; border-radius:4px; cursor:pointer; padding:5px 7px;">
                                             <i class="fas fa-trash" aria-hidden="true"></i>
                                         </button>
+                                        <?php if ($teamMode): ?>
+                                        <button type="button"
+                                                data-stt="<?= (int)$tb['stt'] ?>"
+                                                data-ten="<?= htmlspecialchars((string)$tb['tenthietbi'], ENT_QUOTES, 'UTF-8') ?>"
+                                                onclick="deleteTeamDevice(this)"
+                                                title="Xóa thiết bị khỏi danh mục"
+                                                aria-label="Xóa thiết bị khỏi danh mục"
+                                                style="border:none; background:#991b1b; color:white; border-radius:4px; cursor:pointer; padding:5px 7px;">
+                                            <i class="fas fa-times-circle" aria-hidden="true"></i>
+                                        </button>
+                                        <?php endif; ?>
                                     </div>
                                 </td>
                             </tr>
@@ -1972,6 +2023,27 @@ require_once __DIR__ . '/views/layouts/header.php';
             });
         }
         
+        <?php if ($teamMode): ?>
+        async function deleteTeamDevice(button) {
+            if (!confirm('Xóa thiết bị "' + button.dataset.ten + '" khỏi danh mục và xóa các kế hoạch liên quan? Thao tác không thể hoàn tác.')) return;
+            const data = new FormData();
+            data.set('ajax_delete_device', '1');
+            data.set('nam', PAGE_NAM);
+            data.set('stt', button.dataset.stt);
+            data.set('csrf', <?= json_encode($deleteDeviceCsrf) ?>);
+            button.disabled = true;
+            try {
+                const response = await fetch(window.location.pathname, { method: 'POST', body: data });
+                const result = await response.json();
+                if (!response.ok || !result.success) throw new Error(result.message || 'Không thể xóa thiết bị.');
+                alert(result.message);
+                window.location.reload();
+            } catch (error) {
+                alert(error.message);
+                button.disabled = false;
+            }
+        }
+        <?php endif; ?>
         // Delete equipment plan via AJAX
         function deleteEquipmentPlan(button) {
             const stt = button.getAttribute('data-stt');
@@ -2430,9 +2502,9 @@ require_once __DIR__ . '/views/layouts/header.php';
     <script>
     let addDeviceMode = 'add';
     let addDeviceStt = 0;
-    const SERIAL_OPTIONAL_ON_EDIT = <?= $teamMode ? 'true' : 'false' ?>;
+    const SERIAL_OPTIONAL_ON_TEAM_PAGE = <?= $teamMode ? 'true' : 'false' ?>;
 
-    const isSerialOptional = () => SERIAL_OPTIONAL_ON_EDIT && addDeviceMode === 'edit';
+    const isSerialOptional = () => SERIAL_OPTIONAL_ON_TEAM_PAGE;
     const updateSerialMark = () => { document.getElementById('addDevSoMayMark').hidden = isSerialOptional(); };
 
     function openAddDeviceModal() {
@@ -2447,7 +2519,7 @@ require_once __DIR__ . '/views/layouts/header.php';
         document.getElementById('addDevTen').focus();
     }
 
-    // Mở form thêm thiết bị với thông tin copy từ dòng được chọn; số máy để trống vì phải khác thiết bị gốc
+    // Mở form thêm thiết bị với thông tin copy từ dòng được chọn.
     function copyDevice(btn) {
         const d = btn.dataset;
         addDeviceMode = 'copy';
@@ -2541,7 +2613,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                     if (isEditing) {
                         window.location.reload();
                     } else {
-                        window.location.href = window.location.pathname + '?nam=' + PAGE_NAM + '&kehoach=&search=' + encodeURIComponent(data.somay);
+                        window.location.href = window.location.pathname + '?nam=' + PAGE_NAM + '&kehoach=&search=' + encodeURIComponent(data.somay || value('addDevTen'));
                     }
                 } else {
                     errEl.textContent = data.message || 'Lỗi không xác định';

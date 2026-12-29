@@ -2,6 +2,8 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/kh_tam_hckd.php';
+require_once __DIR__ . '/kehoach_nam.php';
+require_once __DIR__ . '/kehoach_doi_xoa.php';
 
 /** Đơn vị dùng bảng tạm cho phạm vi đang xem; null = giữ trang danh mục chính. */
 function keHoachDoiTamDonVi(?array $teamScope, string $boPhanChon): ?string
@@ -41,7 +43,7 @@ function keHoachDoiTamCotDong(string $donVi): array
         array_keys(keHoachDoiTamCot($donVi)),
         ['noi_thuc_hien'],
         array_map(static fn(int $m): string => 't' . $m, range(1, 12)),
-        ['chu_so_huu']
+        ['chu_so_huu', 'may_id']
     );
 }
 
@@ -125,7 +127,7 @@ function keHoachDoiTamVanBan(array $input, string $key, int $maxLength, bool $re
 function keHoachDoiTamGhi(PDO $db, ActivityLogger $logger, string $donVi, array $input): array
 {
     $action = $input['action'] ?? null;
-    if (!is_string($action) || !in_array($action, ['plan', 'clear', 'edit', 'add'], true)) {
+    if (!is_string($action) || !in_array($action, ['plan', 'clear', 'edit', 'add', 'delete'], true)) {
         throw new InvalidArgumentException('Thao tác không hợp lệ.');
     }
     $fileId = filter_var($input['file_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -184,6 +186,36 @@ function keHoachDoiTamGhi(PDO $db, ActivityLogger $logger, string $donVi, array 
             if (!$old || !hash_equals(keHoachDoiTamDauDong($donVi, $old), $input['row_token'])) {
                 throw new DomainException('Dòng này đã thay đổi hoặc không còn tồn tại. Hãy tải lại trang.');
             }
+        }
+        if ($action === 'delete') {
+            $deviceId = null;
+            if (!empty($old['may_id'])) {
+                $stmt = $db->prepare('SELECT hckd_stt FROM kh_tam_may WHERE id = ?');
+                $stmt->execute([(int)$old['may_id']]);
+                $linked = $stmt->fetch(PDO::FETCH_ASSOC);
+                if (!$linked) {
+                    throw new DomainException('Liên kết thiết bị không hợp lệ; không thể xóa.');
+                }
+                $deviceId = (int)($linked['hckd_stt'] ?? 0);
+                if ($deviceId > 0) {
+                    keHoachDoiXoaThietBi($db, $logger, $deviceId, kehoachTeamScope($donVi), $rowId);
+                }
+            }
+            $stmt = $db->prepare('DELETE FROM kh_tam_hieuchuan WHERE id = ? AND file_id = ?');
+            $stmt->execute([$rowId, $fileId]);
+            $logger->log('kh_tam_hieuchuan', 'DELETE', $rowId, $old, null);
+            $db->commit();
+            return ['message' => $deviceId > 0
+                ? 'Đã xóa thiết bị và các kế hoạch liên quan.'
+                : 'Đã xóa dòng bảng tạm; danh mục chung không bị thay đổi.'];
+        }
+        // Dòng cũ có hơn 2 tháng vẫn lưu được nếu giữ nguyên tháng.
+        if (($action === 'plan' || $action === 'add')
+            && array_sum(array_map(static fn(int $m): int => $data['t' . $m], range(1, 12))) > KEHOACH_MAX_PLAN_MONTHS
+            && (!$old || array_filter(range(1, 12), static fn(int $m): bool => (int)$old['t' . $m] !== $data['t' . $m]))) {
+            throw new InvalidArgumentException('Chỉ được chọn tối đa ' . KEHOACH_MAX_PLAN_MONTHS . ' tháng (2 đợt).');
+        }
+        if ($rowId !== null) {
             $assignments = array_map(static fn(string $key): string => $key . ' = ?', array_keys($data));
             $stmt = $db->prepare('UPDATE kh_tam_hieuchuan SET ' . implode(', ', $assignments) . ' WHERE id = ? AND file_id = ?');
             $stmt->execute([...array_values($data), $rowId, $fileId]);

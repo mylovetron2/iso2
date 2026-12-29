@@ -25,7 +25,7 @@ final class KeHoachDoiTamTest extends TestCase
         $months = implode(', ', array_map(static fn(int $m): string => "t$m INTEGER DEFAULT 0", range(1, 12)));
         $db->exec("CREATE TABLE kh_tam_file (id INTEGER PRIMARY KEY, loai TEXT, nam INTEGER, don_vi TEXT, phien_ban INTEGER, trang_thai TEXT);
             CREATE TABLE kh_tam_hieuchuan (id INTEGER PRIMARY KEY, file_id INTEGER, dong_excel INTEGER, stt TEXT, nhom TEXT,
-                ten_thietbi TEXT, ky_hieu TEXT, so_may TEXT, hang_sx TEXT, noi_thuc_hien TEXT, $months, chu_so_huu TEXT, ghi_chu TEXT);
+                ten_thietbi TEXT, ky_hieu TEXT, so_may TEXT, hang_sx TEXT, noi_thuc_hien TEXT, $months, chu_so_huu TEXT, ghi_chu TEXT, may_id INTEGER);
             INSERT INTO kh_tam_file VALUES
                 (1, 'HCKD', 2027, 'KTKT', 1, 'da_trinh_ky'), (2, 'HCKD', 2027, 'KTKT', 2, 'nhap'),
                 (3, 'HCKD', 2027, 'KTKT', 3, 'huy'), (4, 'HCKD', 2027, 'TV', 9, 'nhap'),
