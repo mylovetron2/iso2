@@ -67,12 +67,12 @@ if (is_array($importResult) && (int)($importResult['order_id'] ?? 0) === (int)$p
                     </a>
                 <?php endif; ?>
 
-                <?php if (in_array($phieu['trang_thai'], ['draft', 'ordered']) && hasPermission('phieudathang.cancel')): ?>
+                <?php if (in_array($phieu['trang_thai'], ['draft', 'ordered', 'stocked']) && hasPermission('phieudathang.cancel')): ?>
                     <form method="POST" action="phieudathang.php?action=cancel" class="inline">
                         <input type="hidden" name="id" value="<?php echo $phieu['id']; ?>">
                         <input type="hidden" name="ly_do" value="Hủy phiếu">
                         <button type="submit" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded"
-                                onclick="return confirm('Xác nhận hủy phiếu?')">
+                                onclick="return confirm('<?= $phieu['trang_thai'] === 'stocked' ? 'Phiếu đã nhập kho. Hủy sẽ trừ lại số lượng đã nhập khỏi tồn kho. Tiếp tục?' : 'Xác nhận hủy phiếu?' ?>')">
                             <i class="fas fa-ban mr-1"></i> Hủy
                         </button>
                     </form>

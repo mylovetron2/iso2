@@ -21,6 +21,45 @@ final class PhieuDatHangReceiveTest extends TestCase
         return $db;
     }
 
+    private function stockedDatabase(): PDO
+    {
+        $db = $this->database();
+        $db->exec('ALTER TABLE phieu_dat_hang ADD COLUMN ghi_chu TEXT');
+        $db->exec('ALTER TABLE vattu_thanh_ly_iso ADD COLUMN mavattu TEXT');
+        phieuDatHangReceive($db, 29, [10, 11, 12], [1, 2, 3], 7, '', '', null, null);
+        return $db;
+    }
+
+    public function testCancellingStockedOrderReversesStockOnlyOnce(): void
+    {
+        $db = $this->stockedDatabase();
+
+        phieuDatHangCancelStocked($db, 29, 'Nhập nhầm');
+
+        self::assertEquals([10, 20], $db->query('SELECT soluong_conlai FROM vattu_thanh_ly_iso ORDER BY stt')->fetchAll(PDO::FETCH_COLUMN));
+        $order = $db->query('SELECT trang_thai, ghi_chu FROM phieu_dat_hang WHERE id = 29')->fetch(PDO::FETCH_ASSOC);
+        self::assertSame('cancelled', $order['trang_thai']);
+        self::assertSame('[HỦY] Nhập nhầm', $order['ghi_chu']);
+
+        $this->expectException(InvalidArgumentException::class);
+        phieuDatHangCancelStocked($db, 29, 'Lần hai');
+    }
+
+    public function testCancellingIsBlockedWhenStockWasAlreadyUsed(): void
+    {
+        $db = $this->stockedDatabase();
+        $db->exec('UPDATE vattu_thanh_ly_iso SET soluong_conlai = 2 WHERE stt = 2');
+
+        try {
+            phieuDatHangCancelStocked($db, 29, 'Nhập nhầm');
+            self::fail('Expected insufficient stock to block cancellation');
+        } catch (InvalidArgumentException $e) {
+            self::assertStringContainsString('không đủ', $e->getMessage());
+        }
+        self::assertEquals([13, 2], $db->query('SELECT soluong_conlai FROM vattu_thanh_ly_iso ORDER BY stt')->fetchAll(PDO::FETCH_COLUMN));
+        self::assertSame('stocked', $db->query('SELECT trang_thai FROM phieu_dat_hang WHERE id = 29')->fetchColumn());
+    }
+
     public function testReceivedRowsUpdateStockPriceAndContractInDisplayOrder(): void
     {
         $db = $this->database();

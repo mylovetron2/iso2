@@ -5,6 +5,97 @@ class PhieuDatHangReceiveConfigurationException extends RuntimeException
 {
 }
 
+function phieuDatHangRequireInnoDb(PDO $db, array $tables): void
+{
+    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') {
+        return;
+    }
+    $statement = $db->prepare(
+        'SELECT TABLE_NAME, ENGINE FROM INFORMATION_SCHEMA.TABLES
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('
+        . implode(', ', array_fill(0, count($tables), '?')) . ')'
+    );
+    $statement->execute($tables);
+    $engines = [];
+    foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $table) {
+        $engines[$table['TABLE_NAME']] = strtoupper((string)$table['ENGINE']);
+    }
+    foreach ($tables as $table) {
+        if (($engines[$table] ?? '') !== 'INNODB') {
+            throw new PhieuDatHangReceiveConfigurationException(
+                "Bảng {$table} không dùng InnoDB; không thể đảm bảo rollback an toàn."
+            );
+        }
+    }
+}
+
+/**
+ * Hủy phiếu đã nhập kho và trừ lại đúng số lượng đã cộng theo lịch sử nhập kho.
+ * Lịch sử nhập, đơn giá và số HĐ của vật tư được giữ nguyên.
+ */
+function phieuDatHangCancelStocked(PDO $db, int $orderId, string $reason): array
+{
+    if ($orderId <= 0) {
+        throw new InvalidArgumentException('ID phiếu không hợp lệ.');
+    }
+    phieuDatHangRequireInnoDb($db, ['phieu_dat_hang', 'vattu_thanh_ly_iso', 'lich_su_nhap_kho']);
+
+    $db->beginTransaction();
+    try {
+        $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $findOrder = $db->prepare('SELECT trang_thai, ghi_chu FROM phieu_dat_hang WHERE id = ?' . $lock);
+        $findOrder->execute([$orderId]);
+        $order = $findOrder->fetch(PDO::FETCH_ASSOC);
+        if (!$order || $order['trang_thai'] !== 'stocked') {
+            throw new InvalidArgumentException('Phiếu không tồn tại hoặc không ở trạng thái đã nhập kho.');
+        }
+
+        $findHistory = $db->prepare(
+            'SELECT vattu_stt, SUM(so_luong) AS so_luong FROM lich_su_nhap_kho
+             WHERE phieu_dat_hang_id = ? GROUP BY vattu_stt ORDER BY vattu_stt'
+        );
+        $findHistory->execute([$orderId]);
+        $history = $findHistory->fetchAll(PDO::FETCH_ASSOC);
+        if ($history === []) {
+            throw new InvalidArgumentException('Không có lịch sử nhập kho của phiếu; không thể tự trừ tồn kho.');
+        }
+
+        $findMaterial = $db->prepare('SELECT mavattu, soluong_conlai FROM vattu_thanh_ly_iso WHERE stt = ?' . $lock);
+        $changes = [];
+        $shortages = [];
+        foreach ($history as $entry) {
+            $findMaterial->execute([$entry['vattu_stt']]);
+            $material = $findMaterial->fetch(PDO::FETCH_ASSOC);
+            if (!$material) {
+                throw new InvalidArgumentException("Vật tư ID {$entry['vattu_stt']} không còn tồn tại.");
+            }
+            $stock = (float)$material['soluong_conlai'];
+            $quantity = (float)$entry['so_luong'];
+            if ($stock < $quantity) {
+                $shortages[] = "{$material['mavattu']} (tồn {$stock}, cần trừ {$quantity})";
+            }
+            $changes[(int)$entry['vattu_stt']] = ['before' => $stock, 'after' => $stock - $quantity];
+        }
+        if ($shortages !== []) {
+            throw new InvalidArgumentException('Không thể hủy vì tồn kho không đủ để trừ: ' . implode('; ', $shortages));
+        }
+
+        $updateMaterial = $db->prepare('UPDATE vattu_thanh_ly_iso SET soluong_conlai = ? WHERE stt = ?');
+        foreach ($changes as $materialId => $change) {
+            $updateMaterial->execute([$change['after'], $materialId]);
+        }
+        $db->prepare("UPDATE phieu_dat_hang SET trang_thai = 'cancelled', ghi_chu = ? WHERE id = ?")
+            ->execute([ltrim($order['ghi_chu'] . "\n[HỦY] " . $reason), $orderId]);
+        $db->commit();
+        return $changes;
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
+
 function phieuDatHangReceive(
     PDO $db,
     int $orderId,
@@ -40,25 +131,10 @@ function phieuDatHangReceive(
     }
     ksort($receipt, SORT_NUMERIC);
 
-    if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
-        $tables = ['phieu_dat_hang', 'phieu_dat_hang_chi_tiet', 'vattu_thanh_ly_iso', 'lich_su_nhap_kho'];
-        $statement = $db->prepare(
-            'SELECT TABLE_NAME, ENGINE FROM INFORMATION_SCHEMA.TABLES
-             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?, ?, ?)'
-        );
-        $statement->execute($tables);
-        $engines = [];
-        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $table) {
-            $engines[$table['TABLE_NAME']] = strtoupper((string)$table['ENGINE']);
-        }
-        foreach ($tables as $table) {
-            if (($engines[$table] ?? '') !== 'INNODB') {
-                throw new PhieuDatHangReceiveConfigurationException(
-                    "Bảng {$table} không dùng InnoDB; không thể đảm bảo rollback an toàn."
-                );
-            }
-        }
-    }
+    phieuDatHangRequireInnoDb(
+        $db,
+        ['phieu_dat_hang', 'phieu_dat_hang_chi_tiet', 'vattu_thanh_ly_iso', 'lich_su_nhap_kho']
+    );
 
     $db->beginTransaction();
     try {

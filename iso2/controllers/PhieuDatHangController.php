@@ -169,6 +169,138 @@ class PhieuDatHangController
     }
 
     /**
+     * Tạo phiếu từ file Excel danh mục vật tư.
+     */
+    public function importExcel(): void
+    {
+        require_once __DIR__ . '/../vendor/autoload.php';
+        require_once __DIR__ . '/../includes/phieu_dat_hang_excel_import.php';
+        require_once __DIR__ . '/../includes/phieu_dat_hang_catalog_import.php';
+
+        if (!isset($_SESSION['csrf_phieudathang_excel'])) {
+            $_SESSION['csrf_phieudathang_excel'] = bin2hex(random_bytes(32));
+        }
+        $csrfToken = $_SESSION['csrf_phieudathang_excel'];
+        $uploadError = null;
+        $previewState = $_SESSION['phieudathang_excel_preview'] ?? null;
+        if (is_array($previewState) && ($previewState['expires'] ?? 0) < time()) {
+            unset($_SESSION['phieudathang_excel_preview']);
+            $previewState = null;
+        }
+        $selected = [];
+        $supplierInput = is_string($_POST['nha_cung_cap'] ?? null) ? $_POST['nha_cung_cap'] : '';
+
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            try {
+                $postedToken = $_POST['csrf_token'] ?? '';
+                if (!is_string($postedToken) || !hash_equals($csrfToken, $postedToken)) {
+                    throw new InvalidArgumentException('Phiên biểu mẫu không hợp lệ. Vui lòng tải lại trang.');
+                }
+
+                $action = $_POST['import_action'] ?? '';
+                if ($action === 'preview') {
+                    unset($_SESSION['phieudathang_excel_preview']);
+                    $previewState = null;
+                    $format = $_POST['template'] ?? '';
+                    if (!is_string($format) || !in_array($format, ['short', 'full'], true)) {
+                        throw new InvalidArgumentException('Vui lòng chọn mẫu Excel hợp lệ.');
+                    }
+                    $upload = $_FILES['excel_file'] ?? null;
+                    if (!is_array($upload) || ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+                        || !is_string($upload['name'] ?? null) || !is_string($upload['tmp_name'] ?? null)
+                        || !is_int($upload['size'] ?? null) || !is_uploaded_file($upload['tmp_name'])) {
+                        throw new InvalidArgumentException('Vui lòng tải lên file Excel hợp lệ.');
+                    }
+                    if ($upload['size'] <= 0 || $upload['size'] > 10 * 1024 * 1024) {
+                        throw new InvalidArgumentException('File phải có dữ liệu và không vượt quá 10 MB.');
+                    }
+                    if (!in_array(strtolower(pathinfo($upload['name'], PATHINFO_EXTENSION)), ['xls', 'xlsx'], true)) {
+                        throw new InvalidArgumentException('Chỉ chấp nhận file Excel .xls hoặc .xlsx.');
+                    }
+                    $type = \PhpOffice\PhpSpreadsheet\IOFactory::identify($upload['tmp_name'], ['Xlsx', 'Xls']);
+                    $book = \PhpOffice\PhpSpreadsheet\IOFactory::createReader($type)->load($upload['tmp_name']);
+                    try {
+                        $rows = phieuDatHangCatalogReadRows($book->getActiveSheet(), $format);
+                    } finally {
+                        $book->disconnectWorksheets();
+                    }
+                    if (count($rows) > 500) {
+                        throw new InvalidArgumentException('Mỗi phiếu tối đa 500 dòng; hãy chia file thành nhiều phiếu.');
+                    }
+                    $previewState = [
+                        'rows' => $rows,
+                        'format' => $format,
+                        'token' => bin2hex(random_bytes(32)),
+                        'expires' => time() + 1800,
+                    ];
+                    $_SESSION['phieudathang_excel_preview'] = $previewState;
+                } elseif ($action === 'create') {
+                    $confirmation = $_POST['confirmation'] ?? '';
+                    if (!is_array($previewState) || !is_string($confirmation)
+                        || !hash_equals($previewState['token'], $confirmation)) {
+                        throw new InvalidArgumentException('Phiên xem trước đã hết hạn. Vui lòng tải file lên lại.');
+                    }
+                    $selected = $_POST['material'] ?? [];
+                    if (!is_array($selected) || !is_string($_POST['nha_cung_cap'] ?? '')) {
+                        throw new InvalidArgumentException('Dữ liệu xác nhận không hợp lệ.');
+                    }
+                    $validRows = phieuDatHangCatalogImportableRows($previewState['rows']);
+                    if ($validRows === []) {
+                        throw new InvalidArgumentException('Không có dòng nào có số lượng hợp lệ để tạo phiếu.');
+                    }
+                    $isFullTemplate = ($previewState['format'] ?? 'short') === 'full';
+                    $needsNewMaterials = $isFullTemplate && in_array('new', $selected, true);
+                    if ($needsNewMaterials && !hasPermission('vattu.create')) {
+                        throw new InvalidArgumentException('Bạn không có quyền vattu.create để thêm vật tư mới.');
+                    }
+
+                    $orderId = phieuDatHangCatalogCreate(
+                        $this->db,
+                        $validRows,
+                        $selected,
+                        $this->userId,
+                        trim($_POST['nha_cung_cap']),
+                        $needsNewMaterials
+                    );
+                    unset($_SESSION['phieudathang_excel_preview']);
+                    $this->logger->log(
+                        'phieu_dat_hang',
+                        'INSERT',
+                        $orderId,
+                        null,
+                        [
+                            'status' => 'ordered',
+                            'item_count' => count($validRows),
+                            'description' => 'Tạo phiếu đặt hàng từ file Excel mẫu danh mục vật tư',
+                        ]
+                    );
+                    $_SESSION['success'] = 'Đã tạo phiếu đặt hàng từ Excel. Tồn kho chưa thay đổi.';
+                    header('Location: phieudathang.php?action=view&id=' . $orderId);
+                    exit;
+                } else {
+                    throw new InvalidArgumentException('Thao tác không hợp lệ.');
+                }
+            } catch (InvalidArgumentException $e) {
+                $uploadError = $e->getMessage();
+            } catch (Throwable $e) {
+                error_log('Error importing purchase order Excel: ' . $e->getMessage());
+                $uploadError = 'Không thể import phiếu; dữ liệu chưa được lưu. Vui lòng kiểm tra file và nhật ký lỗi.';
+            }
+        }
+
+        $inventory = [];
+        $matches = [];
+        $validRows = [];
+        if (is_array($previewState)) {
+            $validRows = phieuDatHangCatalogImportableRows($previewState['rows']);
+            $inventory = phieuDatHangExcelInventory($this->db);
+            $matches = phieuDatHangExcelMatches($validRows, $inventory);
+        }
+
+        require_once __DIR__ . '/../views/phieudathang/import_excel.php';
+    }
+
+    /**
      * Lưu phiếu đặt hàng (từ form step 2)
      */
     public function store(): void
@@ -607,6 +739,27 @@ class PhieuDatHangController
         try {
             $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
             $ly_do = $_POST['ly_do'] ?? 'Hủy bởi ' . $_SESSION['username'];
+
+            $stmt = $this->db->prepare('SELECT trang_thai FROM phieu_dat_hang WHERE id = ?');
+            $stmt->execute([$id]);
+            if ($stmt->fetchColumn() === 'stocked') {
+                $changes = phieuDatHangCancelStocked($this->db, $id, (string)$ly_do);
+                $this->logger->log(
+                    'phieu_dat_hang',
+                    'UPDATE',
+                    $id,
+                    ['trang_thai' => 'stocked', 'ton_kho' => array_map(static fn(array $c) => $c['before'], $changes)],
+                    [
+                        'trang_thai' => 'cancelled',
+                        'ton_kho' => array_map(static fn(array $c) => $c['after'], $changes),
+                        'ly_do' => $ly_do,
+                        'description' => "Hủy phiếu đã nhập kho và trừ lại tồn kho: {$ly_do}",
+                    ]
+                );
+                $_SESSION['success'] = 'Đã hủy phiếu và trừ lại tồn kho';
+                header("Location: phieudathang.php?action=view&id=$id");
+                exit;
+            }
 
             $stmt = $this->db->prepare("
                 UPDATE phieu_dat_hang 

@@ -4,6 +4,19 @@
 
 Đã thêm chức năng **Tạo Phiếu Đặt Hàng** vào module Vật Tư Thanh Lý với giao diện 3 ngôn ngữ (Việt - Anh - Nga).
 
+## Import Excel trong `phieudathang.php`
+
+Ở trang danh sách phiếu, chọn **Import Excel tạo phiếu đặt hàng** (hoặc **Tạo phiếu từ Excel** ở bước **Chọn Vật Tư Đặt Hàng**), chọn mẫu rồi tải file `.xls` hoặc `.xlsx`. Cả hai mẫu có tiêu đề dòng 1-2, dữ liệu từ dòng 3.
+
+- **Mẫu 9 cột A-I:** mã vật tư ở cột A; cột B là số lượng đặt, C là đơn giá VNĐ, D là đơn giá USD, E là ngày nhận, F là số hợp đồng, G là ngày ký hợp đồng, H là người quản lý và I là phân loại. Mã không tìm thấy cần ghép thủ công với vật tư trong hệ thống.
+- **Mẫu đầy đủ 18 cột A-R:** B là mã, C-E là tên Anh/Nga/Việt, F-G là đặc tính Nga/Việt, H là P/N, I-J là đơn vị Nga/Việt, K là số lượng đặt, L-M là đơn giá VNĐ/USD, N là ngày nhận, O là số hợp đồng, P là ngày ký hợp đồng, Q là người quản lý và R là phân loại. Mã chưa có được thêm mới nếu người dùng có quyền `vattu.create`, phân loại phải khớp mã hoặc tên phân loại trong hệ thống. Mã trùng trong file bị từ chối.
+
+Trước khi tạo phiếu, hệ thống hiển thị bản xem trước; nếu một mã có nhiều vật tư trong hệ thống, cần chọn chính xác vật tư. Các dòng có số lượng không hợp lệ sẽ bị bỏ qua. Vật tư mới có tồn ban đầu bằng 0; cả vật tư mới lẫn đã có được đưa vào cùng phiếu ở trạng thái đã đặt và chỉ tăng tồn kho khi nhận hàng. Ngày nhận và số hợp đồng cần thống nhất giữa các dòng. Thông tin USD, ngày ký hợp đồng, người quản lý và phân loại được lưu trong ghi chú từng dòng.
+
+## Hủy phiếu đã nhập kho
+
+Trong trang chi tiết phiếu, nút **Hủy** (quyền `phieudathang.cancel`) áp dụng cho phiếu nháp, đã đặt và đã nhập kho. Với phiếu đã nhập kho, hệ thống trừ lại khỏi tồn kho đúng số lượng trong `lich_su_nhap_kho`. Không cho hủy nếu tồn hiện tại nhỏ hơn số cần trừ hoặc phiếu không có lịch sử nhập. Đơn giá và số hợp đồng của vật tư đã cập nhật khi nhập kho không được khôi phục.
+
 ## 🎯 Các File Đã Tạo/Sửa
 
 ### 1. Router & Controller

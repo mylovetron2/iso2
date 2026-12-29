@@ -33,6 +33,12 @@ $step = isset($_GET['step']) ? (int)$_GET['step'] : 1;
             <h1 class="text-2xl font-bold mb-6">
                 <i class="fas fa-list text-blue-600 mr-2"></i> Bước 1: Chọn Vật Tư Đặt Hàng
             </h1>
+            <div class="mb-5">
+                <a href="phieudathang.php?action=importExcel"
+                   class="inline-block bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded">
+                    <i class="fas fa-file-import mr-1"></i> Tạo phiếu từ Excel
+                </a>
+            </div>
 
             <!-- Search & Filter -->
             <form method="GET" action="phieudathang.php" class="mb-4">

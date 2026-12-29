@@ -37,6 +37,12 @@ try {
             $controller->create();
             break;
 
+        case 'importExcel':
+            // Tạo phiếu từ file Excel theo mẫu danh mục vật tư
+            checkPermission('phieudathang.create');
+            $controller->importExcel();
+            break;
+
         case 'store':
             // Lưu phiếu mới (POST only - từ form step 2)
             checkPermission('phieudathang.create');

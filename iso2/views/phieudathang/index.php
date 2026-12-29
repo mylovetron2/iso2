@@ -12,8 +12,11 @@ require_once __DIR__ . '/../layouts/header.php';
             </h1>
             <div class="flex gap-3">
                 <?php if (hasPermission('phieudathang.create')): ?>
-                <a href="create_phieu_nhap_hang.php" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded">
+                <a href="phieudathang.php?action=importExcel" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded">
                     <i class="fas fa-file-import mr-1"></i> Import Excel tạo phiếu đặt hàng
+                </a>
+                <a href="create_phieu_nhap_hang.php" class="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded">
+                    <i class="fas fa-file-import mr-1"></i> Import mẫu cũ (cột A–L)
                 </a>
                 <?php endif; ?>
                 <a href="vattuthanhly.php" class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded">

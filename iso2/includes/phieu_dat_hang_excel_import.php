@@ -36,15 +36,15 @@ function phieuDatHangExcelImportableRows(array $rows): array
     });
 }
 
-function phieuDatHangExcelCheckEngines(PDO $db): void
+function phieuDatHangExcelCheckEngines(PDO $db, array $extraTables = []): void
 {
     if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') {
         return;
     }
-    $tables = ['phieu_dat_hang', 'phieu_dat_hang_chi_tiet'];
+    $tables = array_merge(['phieu_dat_hang', 'phieu_dat_hang_chi_tiet'], $extraTables);
     $statement = $db->prepare(
         'SELECT TABLE_NAME, ENGINE FROM INFORMATION_SCHEMA.TABLES
-         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?, ?)'
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (' . implode(', ', array_fill(0, count($tables), '?')) . ')'
     );
     $statement->execute($tables);
     $engines = [];
