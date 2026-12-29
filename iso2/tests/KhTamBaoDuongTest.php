@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../includes/kh_tam_baoduong.php';
 require_once __DIR__ . '/../includes/kh_tam_baoduong_xsctbdvl.php';
+require_once __DIR__ . '/../includes/bddk_dvlth_loaimay.php';
 
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -118,6 +119,53 @@ final class KhTamBaoDuongTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Ô quý gộp');
         khTamBdDocExcel($workbook);
+    }
+
+    public function testUpdateDvlthGroupsUsesUniqueNameAndSerialAndPreservesOtherData(): void
+    {
+        $workbook = $this->workbook();
+        $sheet = $workbook->getActiveSheet();
+        $sheet->setCellValue('A4', '1. MÁY HLS - INSITE');
+        $sheet->setCellValue('A7', '2. MÁY HLS - DITS');
+        $sheet->setCellValue('B7', '');
+        $sheet->setCellValue('C7', '');
+        $sheet->getRowDimension(7)->setVisible(true);
+        $sheet->fromArray(['3', 'D4TG', '116', '2004', 'Xưởng', 'ĐVLTH', '', 'TO'], null, 'A8');
+        $sheet->setCellValue('B9', 'Chú thích:');
+        $doc = khTamBdDocExcel($workbook);
+        self::assertSame(['MÁY HLS - INSITE', 'MÁY HLS - INSITE', 'MÁY HLS - DITS'],
+            array_map(static fn(array $row): string => khTamBdNhomLoai($row['nhom']), $doc['rows']));
+        $db = $this->database();
+        khTamBdLuu($db, 2027, 'ĐVLTH', $doc['rows'], 'admin', 'source.xlsx');
+        khTamBdLuu($db, 2027, 'ĐVLTH', $doc['rows'], 'admin', 'source.xlsx');
+        khTamBdLuu($db, 2027, 'KTKT', [$doc['rows'][0]], 'admin', 'other.xlsx');
+        $db->exec("UPDATE kh_tam_baoduong SET nhom = 'Nhóm cũ' WHERE file_id = 2;
+            UPDATE kh_tam_baoduong SET so_may = 'KHONG-CO' WHERE file_id = 2 AND dong_excel = 6");
+        $preview = bddkDvlthLoaiMayPreview($db, $doc);
+        self::assertCount(2, $preview['cap_nhat']);
+        self::assertCount(1, $preview['bo_qua']);
+        self::assertCount(1, $preview['excel_khong_ghep']);
+        self::assertSame(['MÁY HLS - INSITE' => 2, 'MÁY HLS - DITS' => 1], $preview['nhom_excel']);
+        self::assertSame('Nhóm cũ', $db->query('SELECT nhom FROM kh_tam_baoduong WHERE file_id = 2 AND dong_excel = 5')->fetchColumn());
+        bddkDvlthLoaiMayApply($db, $doc, $preview['token']);
+        $saved = $db->query('SELECT nhom, qui_1, ghi_chu FROM kh_tam_baoduong WHERE file_id = 2 AND dong_excel = 5')->fetch(PDO::FETCH_ASSOC);
+        self::assertSame(["I. MÁY GIẾNG\n1. MÁY HLS - INSITE", 'TO', 'Ghi chú chung'], array_values($saved));
+        self::assertSame('Nhóm cũ', $db->query('SELECT nhom FROM kh_tam_baoduong WHERE file_id = 2 AND dong_excel = 6')->fetchColumn());
+        self::assertSame($doc['rows'][0]['nhom'], $db->query('SELECT nhom FROM kh_tam_baoduong WHERE file_id = 3')->fetchColumn());
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('xem trước lại');
+        bddkDvlthLoaiMayApply($db, $doc, $preview['token']);
+    }
+
+    public function testUpdateDvlthGroupsSkipsAmbiguousMatches(): void
+    {
+        $doc = khTamBdDocExcel($this->workbook());
+        $db = $this->database();
+        khTamBdLuu($db, 2027, 'ĐVLTH', $doc['rows'], 'admin', 'source.xlsx');
+        $doc['rows'][] = $doc['rows'][0];
+        $preview = bddkDvlthLoaiMayPreview($db, $doc);
+        self::assertSame('Trùng tên và S/N', $preview['bo_qua'][0]['ly_do']);
+        self::assertSame([], $preview['cap_nhat']);
     }
 
     public function testReadsKtktRomanGroupRowsAndMergedSignatureBlock(): void

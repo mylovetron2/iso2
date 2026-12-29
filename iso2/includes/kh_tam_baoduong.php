@@ -193,7 +193,8 @@ function khTamBdLuu(PDO $db, int $nam, string $donVi, array $rows, string $nguoi
             }
         }
     }
-    $db->beginTransaction();
+    $ownsTransaction = !$db->inTransaction();
+    if ($ownsTransaction) $db->beginTransaction();
     try {
         $stmt = $db->prepare("SELECT COALESCE(MAX(phien_ban), 0) + 1 FROM kh_tam_file
             WHERE loai = 'BDDK' AND nam = ? AND don_vi = ?");
@@ -219,10 +220,10 @@ function khTamBdLuu(PDO $db, int $nam, string $donVi, array $rows, string $nguoi
             $values[] = $row['ghi_chu'];
             $insert->execute($values);
         }
-        $db->commit();
+        if ($ownsTransaction) $db->commit();
         return $version;
     } catch (Throwable $e) {
-        $db->rollBack();
+        if ($ownsTransaction && $db->inTransaction()) $db->rollBack();
         throw $e;
     }
 }

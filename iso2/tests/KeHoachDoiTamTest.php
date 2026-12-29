@@ -41,4 +41,30 @@ final class KeHoachDoiTamTest extends TestCase
         $db->exec("DELETE FROM kh_tam_file WHERE don_vi = 'KTKT' AND nam = 2027 AND loai = 'HCKD'");
         self::assertSame(['file' => false, 'rows' => []], keHoachDoiTamTai($db, 'KTKT'));
     }
+
+    public function testSortsStagedRowsByEarliestPlannedQuarterAndKeepsStableOrder(): void
+    {
+        $rows = [
+            ['stt' => '1', 't7' => 1],
+            ['stt' => '2'],
+            ['stt' => '3', 't4' => 1],
+            ['stt' => '4', 't2' => 1],
+            ['stt' => '5', 't3' => 1],
+            ['stt' => '6', 't12' => 1],
+        ];
+
+        self::assertSame(['4', '5', '3', '1', '6', '2'], array_column(keHoachDoiTamSapXepQuy($rows), 'stt'));
+    }
+
+    public function testSortsQuartersWithinEachExistingGroupWithoutReorderingGroups(): void
+    {
+        $rows = [
+            ['stt' => 'A-Q3', 'nhom' => 'A', 't7' => 1],
+            ['stt' => 'A-none', 'nhom' => 'A'],
+            ['stt' => 'B-Q2', 'nhom' => 'B', 't4' => 1],
+            ['stt' => 'B-Q1', 'nhom' => 'B', 't2' => 1],
+        ];
+
+        self::assertSame(['A-Q3', 'A-none', 'B-Q1', 'B-Q2'], array_column(keHoachDoiTamSapXepQuy($rows), 'stt'));
+    }
 }

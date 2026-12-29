@@ -24,6 +24,13 @@ function khTamBdDoi(string $madv): ?string
     return in_array($madv, ['TH', 'CNC', 'DVLTH', 'ĐVLTH'], true) ? 'ĐVLTH' : null;
 }
 
+/** Khóa nhận biết cùng một thiết bị theo tên + S/N, không phân biệt hoa thường và khoảng trắng thừa. */
+function khTamBdThietBiKey($ten, $serial): string
+{
+    $chuan = static fn($v): string => mb_strtoupper(trim((string)preg_replace('/\s+/u', ' ', (string)$v)), 'UTF-8');
+    return $chuan($ten) . '|' . $chuan($serial);
+}
+
 /** @return array<string, array<int, array>> đội => dòng của bản import mới nhất; bỏ qua đội chưa import */
 function khTamBdTheoDoi(PDO $db, int $nam, array $teams): array
 {
@@ -86,13 +93,16 @@ function khTamBdPlan(array $r, string $team): array
         $plan["qui_$q"] = $mark;
     }
     if ($team === 'XSCTBĐVL') {
+        // Tháng quyết định quý nào có kế hoạch, cột quý chỉ cho biết ký hiệu TO/TP.
         $plan['months'] = [];
-        for ($month = 1; $month <= 12; $month++) {
-            $plan['months'][$month] = !empty($r['thang_' . $month]) ? 'TO' : '';
-        }
         for ($q = 1; $q <= 4; $q++) {
-            $firstMonth = ($q - 1) * 3 + 1;
-            $plan["qui_$q"] = in_array('TO', array_slice($plan['months'], $firstMonth - 1, 3, true), true) ? 'TO' : '';
+            $mark = $plan["qui_$q"] !== '' ? $plan["qui_$q"] : 'TO';
+            $planned = false;
+            for ($month = ($q - 1) * 3 + 1; $month <= $q * 3; $month++) {
+                $plan['months'][$month] = !empty($r['thang_' . $month]) ? $mark : '';
+                $planned = $planned || $plan['months'][$month] !== '';
+            }
+            $plan["qui_$q"] = $planned ? $mark : '';
         }
     }
     return $plan;

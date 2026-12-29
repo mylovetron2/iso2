@@ -58,6 +58,48 @@ function keHoachDoiTamTai(PDO $db, string $donVi): array
     return ['file' => $file, 'rows' => $stmt->fetchAll(PDO::FETCH_ASSOC)];
 }
 
+function keHoachDoiTamSapXepQuy(array $rows): array
+{
+    $sortGroup = static function (array $groupRows): array {
+        $indexedRows = [];
+        foreach ($groupRows as $index => $row) {
+            $firstMonth = 13;
+            for ($month = 1; $month <= 12; $month++) {
+                if ((int)($row['t' . $month] ?? 0) === 1) {
+                    $firstMonth = $month;
+                    break;
+                }
+            }
+            $indexedRows[] = [
+                'index' => $index,
+                'quarter' => $firstMonth <= 12 ? intdiv($firstMonth - 1, 3) + 1 : 5,
+                'row' => $row,
+            ];
+        }
+        usort($indexedRows, static fn(array $a, array $b): int =>
+            ($a['quarter'] <=> $b['quarter']) ?: ($a['index'] <=> $b['index'])
+        );
+        return array_column($indexedRows, 'row');
+    };
+
+    $sortedRows = [];
+    $groupRows = [];
+    $currentGroup = null;
+    foreach ($rows as $row) {
+        $group = (string)($row['nhom'] ?? '');
+        if ($groupRows !== [] && $group !== $currentGroup) {
+            array_push($sortedRows, ...$sortGroup($groupRows));
+            $groupRows = [];
+        }
+        $currentGroup = $group;
+        $groupRows[] = $row;
+    }
+    if ($groupRows !== []) {
+        array_push($sortedRows, ...$sortGroup($groupRows));
+    }
+    return $sortedRows;
+}
+
 function keHoachDoiTamDauDong(string $donVi, array $row): string
 {
     return hash('sha256', serialize(array_map(static fn(string $key): string => (string)($row[$key] ?? ''), keHoachDoiTamCotDong($donVi))));

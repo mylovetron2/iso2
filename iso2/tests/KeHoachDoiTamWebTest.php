@@ -118,6 +118,7 @@ PHP);
         self::assertStringContainsString('name="nam"', $html);
         self::assertStringContainsString('value="2026"', $html);
         self::assertStringContainsString('name="months[]"', $html);
+        self::assertStringContainsString('<option value="quarter" selected>Quý tăng dần</option>', $this->request('GET', 'nam=2027&sort=quarter'));
 
         $post = $this->request('POST', '', ['nam' => 2027, 'action' => 'clear']);
         self::assertStringContainsString('Status: 403', $post);
@@ -193,6 +194,8 @@ PHP);
             '<textarea name="noi_thuc_hien"'] as $expected) {
             self::assertStringContainsString($expected, $html);
         }
+        self::assertStringContainsString('<select id="ktkt-sort" name="sort"', $html);
+        self::assertStringContainsString('value="quarter"', $html);
         self::assertStringNotContainsString('&lt;Thiết bị&gt;', $html);
 
         $document = new DOMDocument();
@@ -221,6 +224,28 @@ PHP);
         $otherTeam = $this->request('POST', 'bophansh=KTKT', ['nam' => 2027, 'ajax_toggle_lock' => 1]);
         self::assertStringNotContainsString('Status: 405', $otherTeam);
         self::assertStringContainsString('"success":false', $otherTeam);
+    }
+
+    public function testTeamPageEditAllowsEmptySerialNumber(): void
+    {
+        $db = new PDO('sqlite:' . $this->dbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $db->exec("CREATE TABLE thietbihckd_iso (stt INTEGER PRIMARY KEY, mavattu TEXT, tenviettat TEXT, tenthietbi TEXT,
+                somay TEXT, hangsx TEXT, bophansh TEXT, chusohuu TEXT, loaitb TEXT);
+            INSERT INTO thietbihckd_iso VALUES (1, 'VT', 'K', 'Máy 1', '001', '', 'KTKT', 'KTKT', '1'),
+                (2, 'VT', 'K', 'Máy 2', '', '', 'KTKT', 'KTKT', '1');
+            ALTER TABLE kehoach_kiemdinh_2026_iso ADD stt INTEGER;
+            ALTER TABLE kehoach_kiemdinh_2026_iso ADD ten_thietbi TEXT;
+            ALTER TABLE kehoach_kiemdinh_2026_iso ADD ky_hieu TEXT;
+            ALTER TABLE kehoach_kiemdinh_2026_iso ADD hang_sanxuat TEXT;
+            ALTER TABLE kehoach_kiemdinh_2026_iso ADD so_may TEXT;
+            UPDATE kehoach_kiemdinh_2026_iso SET stt = 1, so_may = '001'");
+
+        $response = $this->request('POST', '', ['nam' => 2026, 'ajax_edit_device' => 1, 'stt' => 1, 'mavattu' => 'VT',
+            'tenviettat' => 'K', 'tenthietbi' => 'Máy 1', 'somay' => '', 'bophansh' => 'KTKT']);
+
+        self::assertStringContainsString('"success":true', $response);
+        self::assertSame('', $db->query('SELECT somay FROM thietbihckd_iso WHERE stt = 1')->fetchColumn());
+        self::assertSame('', $db->query('SELECT so_may FROM kehoach_kiemdinh_2026_iso WHERE stt = 1')->fetchColumn());
     }
 
     public function testWordExportUsesStagedUnitAndPrintsMonthWindowsAndNotes(): void

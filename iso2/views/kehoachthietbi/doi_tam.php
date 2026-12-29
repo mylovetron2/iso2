@@ -154,6 +154,15 @@ require __DIR__ . '/../layouts/header.php';
                 <?php endforeach; ?>
             </select>
         </form>
+        <form method="get">
+            <input type="hidden" name="nam" value="<?= (int)$nam ?>">
+            <?php if ($teamScope === null): ?><input type="hidden" name="bophansh" value="<?= $escape($donViTam) ?>"><?php endif; ?>
+            <label for="ktkt-sort" class="sr-only">Sắp xếp</label>
+            <select id="ktkt-sort" name="sort" onchange="this.form.submit()" class="ktkt-control">
+                <option value="default" <?= $sortOrder === 'default' ? 'selected' : '' ?>>Mặc định</option>
+                <option value="quarter" <?= $sortOrder === 'quarter' ? 'selected' : '' ?>>Quý tăng dần</option>
+            </select>
+        </form>
         <?php if ($rows !== []): ?>
             <input type="search" id="ktkt-search" class="ktkt-control ktkt-search" placeholder="Tìm tên thiết bị, số máy, hãng..." aria-label="Tìm thiết bị">
             <span id="ktkt-found" class="ktkt-note" role="status"></span>

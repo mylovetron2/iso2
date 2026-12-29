@@ -77,6 +77,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $pendingCount = count(array_filter($rows, static fn(array $row): bool => $row['pending']));
 
         $isAdmin = $this->isAdmin();
+        $canManageDvlthImport = $isAdmin || (hasPermission('kehoachbaoduong.edit')
+            && khTamBdDoi($this->getUserMadv()) === 'ĐVLTH');
         $boPhanFilter = $isAdmin ? trim((string)($_GET['bophan'] ?? '')) : '';
         $boPhanOptions = $isAdmin ? $this->collectBoPhan($rows) : [];
         if ($boPhanFilter !== '') {
@@ -85,9 +87,9 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         $isXsctBdvlView = in_array('XSCTBĐVL', $this->stagedTeamNames, true) && ($isAdmin
             ? khTamBdDoi($boPhanFilter) === 'XSCTBĐVL'
             : khTamBdDoi($this->getUserMadv()) === 'XSCTBĐVL');
-        $canImportXsctBdvl = !in_array('XSCTBĐVL', $this->stagedTeamNames, true)
-            && ($isAdmin || hasPermission('kehoachbaoduong.create'))
-            && ($isAdmin || khTamBdDoi($this->getUserMadv()) === 'XSCTBĐVL');
+        $canImportXsctExcel = $isAdmin || (hasPermission('kehoachbaoduong.create')
+            && khTamBdDoi($this->getUserMadv()) === 'XSCTBĐVL');
+        $canImportXsctBdvl = $canImportXsctExcel && !in_array('XSCTBĐVL', $this->stagedTeamNames, true);
 
         $nhomLoaiFilter = $showNhomLoai ? trim((string)($_GET['nhomloai'] ?? '')) : '';
         $nhomLoaiFilterOptions = $showNhomLoai ? $this->collectNhomLoai($rows) : [];
@@ -140,7 +142,6 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
                     : $this->defaultQuarters($row['ref'])[$q];
                 $row['quarters'][$q] = $row['marks'][$q] !== '';
             }
-            $row['month_marks'] = $row['plan']['months'] ?? $this->expandQuarterMarksToMonths($row['marks']);
         }
         unset($row);
         return $rows;
@@ -1075,40 +1076,6 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
     }
 
-    /** Lưu chính xác một tháng cho các dòng XSCTBĐVL đã nhập từ ảnh. */
-    public function saveMonth(): void
-    {
-        $input = $this->readJsonInput();
-        $planId = filter_var($input['plan_id'] ?? null, FILTER_VALIDATE_INT);
-        $month = filter_var($input['month'] ?? null, FILTER_VALIDATE_INT);
-        $planned = $input['planned'] ?? null;
-        if ($planId === false || $planId === null || !$this->isStagedId($planId)
-            || $month === false || $month === null || $month < 1 || $month > 12
-            || !is_bool($planned)) {
-            $this->jsonResponse(['success' => false, 'message' => 'Tháng kế hoạch không hợp lệ'], 422);
-        }
-
-        try {
-            $row = $this->requireStagedRow((int)$planId);
-            if (($row['team'] ?? '') !== 'XSCTBĐVL') {
-                $this->jsonResponse(['success' => false, 'message' => 'Chỉ hỗ trợ chỉnh tháng cho kế hoạch XSCTBĐVL'], 422);
-            }
-            $values = ['thang_' . $month => $planned ? 1 : 0];
-            $quarter = intdiv($month - 1, 3) + 1;
-            $hasQuarterPlan = false;
-            for ($currentMonth = ($quarter - 1) * 3 + 1; $currentMonth <= $quarter * 3; $currentMonth++) {
-                $active = $currentMonth === $month ? $planned : !empty($row['thang_' . $currentMonth]);
-                $hasQuarterPlan = $hasQuarterPlan || $active;
-            }
-            $values['qui_' . $quarter] = $hasQuarterPlan ? 'TO' : '';
-            $this->updateStagedRow($row, $values);
-            $this->jsonResponse(['success' => true, 'plan_id' => (int)$planId]);
-        } catch (Exception $e) {
-            error_log('Error in saveMonth: ' . $e->getMessage());
-            $this->jsonResponse(['success' => false, 'message' => 'Có lỗi xảy ra khi lưu tháng kế hoạch'], 500);
-        }
-    }
-
     /**
      * Lưu hàng loạt các quý đã hoàn thành năm 2026 làm kế hoạch 2027
      * cho những thiết bị chưa có dòng kế hoạch 2027.
@@ -1317,7 +1284,17 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     /** Thay toàn bộ dòng của các đội đã import bằng dòng trong bảng tạm, theo thứ tự file Excel. */
     private function replaceWithStagedRows(array $rows, array $staged, array $refPlans, string $search): array
     {
-        $teamOf = static function (array $plan): string {
+        // Thiết bị XSCTBĐVL làm cho đơn vị khác nằm trong danh sách XSCTBĐVL, không hiện lặp ở kế hoạch chính.
+        $xsctKeys = array_fill_keys(array_map(
+            static fn(array $item): string => khTamBdThietBiKey($item['ten_thietbi'], $item['so_may']),
+            $staged['XSCTBĐVL'] ?? []
+        ), true);
+        $teamOf = static function (array $plan) use ($xsctKeys): string {
+            if (khTamBdDoi((string)($plan['donvi_lam_chinh'] ?? '')) === 'XSCTBĐVL'
+                && (isset($xsctKeys[khTamBdThietBiKey($plan['ten_thietbi'] ?? '', $plan['so_serial'] ?? '')])
+                    || isset($xsctKeys[khTamBdThietBiKey($plan['device_tenvt'] ?? '', $plan['so_serial'] ?? '')]))) {
+                return 'XSCTBĐVL';
+            }
             $madv = trim((string)($plan['device_madv'] ?? ''));
             return (string)khTamBdDoi($madv !== '' ? $madv : (string)($plan['donvi_lam_phu'] ?? ''));
         };
@@ -1380,6 +1357,9 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
                 $values["mau_qui_$q"] = null;
             }
         }
+        if (($row['team'] ?? '') === 'XSCTBĐVL') {
+            $values += $this->quarterMonthChanges($row, $values);
+        }
         $set = [];
         $params = [':id' => (int)$row['id']];
         foreach ($values as $column => $value) {
@@ -1388,6 +1368,28 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         }
         $this->db->prepare('UPDATE kh_tam_baoduong SET ' . implode(', ', $set) . ' WHERE id = :id')->execute($params);
         $this->logStaged('UPDATE', (int)$row['id'], array_intersect_key($row, $values), $values);
+    }
+
+    /**
+     * Giữ tháng (dùng khi in) khớp với quý: bỏ quý thì bỏ tháng, chọn quý chưa có tháng thì lấy cả quý.
+     *
+     * @return array<string, int>
+     */
+    private function quarterMonthChanges(array $row, array $values): array
+    {
+        $changes = [];
+        for ($q = 1; $q <= 4; $q++) {
+            if (!isset($values["qui_$q"])) {
+                continue;
+            }
+            $columns = array_map(static fn(int $month): string => 'thang_' . $month, range($q * 3 - 2, $q * 3));
+            $hasMonth = array_filter($columns, static fn(string $column): bool => !empty($row[$column])) !== [];
+            $planned = $values["qui_$q"] !== '';
+            if ($planned !== $hasMonth) {
+                $changes += array_fill_keys($columns, (int)$planned);
+            }
+        }
+        return $changes;
     }
 
     private function saveStaged(int $id, array $values): void
@@ -1453,7 +1455,7 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
         ];
     }
 
-    private function addStagedRow(string $team, array $items, array $data, array $quarters, ?array $months = null): void
+    private function addStagedRow(string $team, array $items, array $data, array $quarters): void
     {
         foreach (['ten' => 500, 'serial' => 255, 'mamay' => 255, 'nhom_loai' => 255] as $field => $max) {
             if (strlen($data[$field]) > $max) {
@@ -1480,15 +1482,8 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             'donvi_chinh' => $data['chinh'], 'donvi_phu' => $data['phu'], 'ghi_chu' => $data['ghi_chu'],
             'qui_1' => $quarters[1], 'qui_2' => $quarters[2], 'qui_3' => $quarters[3], 'qui_4' => $quarters[4],
         ];
-        if ($team === 'XSCTBĐVL' && $months !== null) {
-            for ($month = 1; $month <= 12; $month++) {
-                $values['thang_' . $month] = in_array($month, $months, true) ? 1 : 0;
-            }
-            for ($quarter = 1; $quarter <= 4; $quarter++) {
-                $firstMonth = ($quarter - 1) * 3 + 1;
-                $quarterMonths = range($firstMonth, $firstMonth + 2);
-                $values['qui_' . $quarter] = array_intersect($months, $quarterMonths) !== [] ? 'TO' : '';
-            }
+        if ($team === 'XSCTBĐVL') {
+            $values += $this->quarterMonthChanges([], $values);
         }
         if ($data['mamay'] !== '') {
             $values['ma_may'] = $data['mamay'];
@@ -1806,19 +1801,12 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
             // Admin thêm dòng cho đội nào thì theo ĐV Phụ, không chọn thì theo đơn vị của tài khoản.
             $team = ($this->isAdmin() ? khTamBdDoi($phu) : null) ?? khTamBdDoi($this->getUserMadv());
             $staged = $team === null ? [] : $this->loadStagedTeams();
-            $months = null;
-            if ($team === 'XSCTBĐVL' && isset($staged[$team])) {
-                $months = $this->parseMonths($input['months'] ?? null);
-                if ($months === null) {
-                    $this->jsonResponse(['success' => false, 'message' => 'Tháng kế hoạch không hợp lệ'], 422);
-                }
-            }
             if (isset($staged[$team])) {
                 $this->addStagedRow($team, $staged[$team], [
                     'ten' => $ten, 'serial' => $serial, 'mamay' => $maMay, 'nhom_loai' => $nhomLoai,
                     'nam_sx' => $ngayKtsd === null ? '' : substr($ngayKtsd, 0, 4),
                     'chinh' => $chinh, 'phu' => $phu, 'ghi_chu' => $ghiChu,
-                ], $quarters, $months);
+                ], $quarters);
             }
             $thietbiId = $this->findThietbiId($ten, $serial);
             $deviceExistsElsewhere = $thietbiId === null && !$this->isAdmin()
@@ -1896,78 +1884,128 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     }
 
     /**
-     * Xóa một dòng kế hoạch 2027; giữ nguyên thiết bị và dữ liệu tham khảo năm 2026.
+     * Xóa vĩnh viễn thiết bị của một dòng: kế hoạch 2026 và 2027 (kể cả dòng bảng tạm) và thiết bị trong danh mục.
+     * Từ chối khi thiết bị còn hồ sơ sửa chữa hoặc kế hoạch của năm khác.
      */
     public function deleteRow(): void
     {
         $input = $this->readJsonInput();
-        $rawPlanId = $input['plan_id'] ?? null;
-        $planId = is_string($rawPlanId) || is_int($rawPlanId)
-            ? filter_var($rawPlanId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
-            : false;
-        if ($planId === false) {
+        $options = ['options' => ['min_range' => 1]];
+        $planId = (int)filter_var($input['plan_id'] ?? null, FILTER_VALIDATE_INT, $options);
+        $refId = (int)filter_var($input['ref_id'] ?? null, FILTER_VALIDATE_INT, $options);
+        if ($planId === 0 && $refId === 0) {
             $this->jsonResponse(['success' => false, 'message' => 'Dòng kế hoạch không hợp lệ'], 422);
         }
 
         try {
-            if ($this->isStagedId($planId)) {
-                $row = $this->requireStagedRow((int)$planId);
-                $this->db->prepare('DELETE FROM kh_tam_baoduong WHERE id = ?')->execute([$row['id']]);
-                $this->logStaged('DELETE', (int)$row['id'], $row, null);
-                $this->jsonResponse(['success' => true, 'plan_id' => (int)$planId]);
+            $staged = $this->isStagedId($planId) ? $this->requireStagedRow($planId) : null;
+            $row = $this->findDisplayedRow($planId, $refId);
+            if ($row === null) {
+                $this->jsonResponse(['success' => false, 'message' => 'Không tìm thấy dòng kế hoạch hoặc bạn không có quyền xóa'], 404);
             }
+            $ref = $row['ref'];
+            $plan = $staged === null ? $row['plan'] : null;
+            // Dòng bảng tạm dùng id giả, thiết bị thật nằm ở dòng tham khảo đã ghép.
+            $deviceId = (int)(($plan ?? $ref)['thietbi_id'] ?? 0);
+
             $this->db->beginTransaction();
-            $params = [':id' => $planId, ':nam' => self::NAM_KE_HOACH];
-            $sql = 'SELECT * FROM ke_hoach_bao_duong_dinh_ky_iso WHERE id = :id AND nam = :nam';
-            $this->applyDonViFilter($sql, $params);
-            $stmt = $this->db->prepare($sql . ' FOR UPDATE');
-            $stmt->execute($params);
-            $plan = $stmt->fetch(PDO::FETCH_ASSOC);
-
-            if (!$plan) {
+            $plans = $this->loadPlansToDelete($deviceId, array_merge($ref['merged_ids'] ?? [], $plan['merged_ids'] ?? []));
+            $device = $deviceId > 0 ? $this->findEditableDevice($deviceId) : null;
+            $blocker = $this->deletionBlocker($device, $plans);
+            if ($blocker !== null) {
                 $this->db->rollBack();
-                $this->jsonResponse(['success' => false, 'message' => 'Không tìm thấy kế hoạch hoặc bạn không có quyền xóa'], 404);
-            }
-            if (isset($this->protectedPlanIds([$plan])[ $planId ])) {
-                $this->db->rollBack();
-                $this->jsonResponse([
-                    'success' => false,
-                    'message' => 'Không thể xóa vì kế hoạch đã có chi tiết thực hiện hoặc hồ sơ liên quan',
-                ], 409);
+                $this->jsonResponse(['success' => false, 'message' => $blocker], 409);
             }
 
-            $detailStmt = $this->db->prepare(
-                'SELECT COUNT(*) FROM baoduong_dinhky_chitiet_iso WHERE kehoach_id = :id'
-            );
-            $detailStmt->execute([':id' => $planId]);
-            if ((int)$detailStmt->fetchColumn() > 0) {
-                $this->db->rollBack();
-                $this->jsonResponse([
-                    'success' => false,
-                    'message' => 'Không thể xóa vì kế hoạch đã có chi tiết thực hiện liên quan',
-                ], 409);
+            if ($plans !== []) {
+                $ids = array_column($plans, 'id');
+                $in = implode(',', array_fill(0, count($ids), '?'));
+                $this->db->prepare("DELETE FROM baoduong_dinhky_chitiet_iso WHERE kehoach_id IN ($in)")->execute($ids);
+                $this->db->prepare("DELETE FROM ke_hoach_bao_duong_dinh_ky_iso WHERE id IN ($in)")->execute($ids);
+                foreach ($plans as $deleted) {
+                    logBaoDuongActivity($this->db, 'DELETE', (int)$deleted['id'], $deleted, null);
+                }
             }
-
-            $deleteParams = [':id' => $planId, ':nam' => self::NAM_KE_HOACH];
-            $deleteSql = 'DELETE FROM ke_hoach_bao_duong_dinh_ky_iso WHERE id = :id AND nam = :nam';
-            $this->applyDonViFilter($deleteSql, $deleteParams);
-            $deleteStmt = $this->db->prepare($deleteSql);
-            $deleteStmt->execute($deleteParams);
-            if ($deleteStmt->rowCount() !== 1) {
-                $this->db->rollBack();
-                $this->jsonResponse(['success' => false, 'message' => 'Kế hoạch đã thay đổi, vui lòng tải lại trang'], 409);
+            if ($staged !== null) {
+                $this->db->prepare('DELETE FROM kh_tam_baoduong WHERE id = ? AND file_id = ?')
+                    ->execute([(int)$staged['id'], (int)$staged['file_id']]);
+                $this->logStaged('DELETE', (int)$staged['id'], $staged, null);
             }
-
-            logBaoDuongActivity($this->db, 'DELETE', (int)$planId, $plan, null);
+            if ($device !== null) {
+                $this->db->prepare('DELETE FROM thietbi_iso WHERE stt = ?')->execute([$deviceId]);
+                (new ActivityLogger($this->db))->log('thietbi_iso', 'DELETE', $deviceId, $device, null);
+            }
             $this->db->commit();
-            $this->jsonResponse(['success' => true, 'plan_id' => (int)$planId]);
+            $this->jsonResponse(['success' => true, 'plan_id' => $planId]);
         } catch (Exception $e) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
             }
             error_log('Error in KeHoachBaoDuongNamTiepController::deleteRow: ' . $e->getMessage());
-            $this->jsonResponse(['success' => false, 'message' => 'Có lỗi xảy ra khi xóa dòng kế hoạch'], 500);
+            $this->jsonResponse(['success' => false, 'message' => 'Có lỗi xảy ra khi xóa thiết bị'], 500);
         }
+    }
+
+    /** Dòng đang hiển thị trên danh sách, đã lọc theo đơn vị của người dùng. */
+    private function findDisplayedRow(int $planId, int $refId): ?array
+    {
+        foreach ($this->buildRows('') as $row) {
+            $plan = $row['plan'];
+            $found = $planId > 0
+                ? $plan !== null && in_array($planId, $plan['merged_ids'] ?? [(int)$plan['id']], true)
+                : $plan === null && (int)($row['ref']['id'] ?? 0) === $refId;
+            if ($found) {
+                return $row;
+            }
+        }
+        return null;
+    }
+
+    private function loadPlansToDelete(int $deviceId, array $planIds): array
+    {
+        $where = [];
+        $params = [];
+        if ($deviceId > 0) {
+            $where[] = 'thietbi_id = ?';
+            $params[] = $deviceId;
+        }
+        if ($planIds !== []) {
+            $where[] = 'id IN (' . implode(',', array_fill(0, count($planIds), '?')) . ')';
+            array_push($params, ...$planIds);
+        }
+        if ($where === []) {
+            return [];
+        }
+        $stmt = $this->db->prepare('SELECT * FROM ke_hoach_bao_duong_dinh_ky_iso WHERE ' . implode(' OR ', $where));
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private function deletionBlocker(?array $device, array $plans): ?string
+    {
+        foreach ($plans as $plan) {
+            if (!in_array((int)$plan['nam'], [self::NAM_THAM_KHAO, self::NAM_KE_HOACH], true)) {
+                return 'Không thể xóa: thiết bị còn kế hoạch bảo dưỡng năm ' . (int)$plan['nam'];
+            }
+            if (!empty($plan['hososcbd_id']) || !empty($plan['hososcbd_doi_id'])) {
+                return 'Không thể xóa: kế hoạch đã liên kết hồ sơ bảo dưỡng/sửa chữa';
+            }
+        }
+        if ($device === null || trim((string)$device['mavt']) === '') {
+            return null;
+        }
+        $key = [trim((string)$device['mavt']), trim((string)$device['somay']), trim((string)$device['model'])];
+        foreach (['hososcbd_iso', 'hososcbd_doi_iso'] as $table) {
+            $stmt = $this->db->prepare(
+                "SELECT COUNT(*) FROM $table
+                 WHERE TRIM(mavt) = ? AND TRIM(COALESCE(somay, '')) = ? AND TRIM(COALESCE(model, '')) = ?"
+            );
+            $stmt->execute($key);
+            if ((int)$stmt->fetchColumn() > 0) {
+                return 'Không thể xóa: thiết bị đã có hồ sơ sửa chữa/bảo dưỡng';
+            }
+        }
+        return null;
     }
 
     /**
@@ -2265,22 +2303,6 @@ class KeHoachBaoDuongNamTiepController extends KeHoachBaoDuongDinhKyController
     }
 
     /** Chuyển danh sách số tháng từ client thành mảng số nguyên duy nhất 1–12. */
-    private function parseMonths(mixed $raw): ?array
-    {
-        if (!is_array($raw)) {
-            return null;
-        }
-        $months = [];
-        foreach ($raw as $value) {
-            $month = filter_var($value, FILTER_VALIDATE_INT);
-            if ($month === false || $month < 1 || $month > 12 || in_array($month, $months, true)) {
-                return null;
-            }
-            $months[] = $month;
-        }
-        return $months;
-    }
-
     /**
      * Mặc định: quý nào có kế hoạch năm 2026 thì chọn TO cho năm 2027.
      */

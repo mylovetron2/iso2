@@ -109,6 +109,12 @@ if ($teamMode) {
             http_response_code(500);
             exit("Không tải được kế hoạch tạm $donViTam 2027. Vui lòng kiểm tra bảng tạm và nhật ký lỗi.");
         }
+        $sortOrder = is_string($_GET['sort'] ?? null) && in_array($_GET['sort'], ['default', 'quarter'], true)
+            ? $_GET['sort']
+            : 'default';
+        if ($sortOrder === 'quarter') {
+            $keHoachTam['rows'] = keHoachDoiTamSapXepQuy($keHoachTam['rows']);
+        }
         $title = "Kế hoạch kiểm định Đội $donViTam - Năm 2027";
         require __DIR__ . '/views/kehoachthietbi/doi_tam.php';
         exit;
@@ -310,8 +316,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_edit_device'])) 
         $denied = $teamDenied($stt);
         if ($denied !== null) $message = $denied;
     }
-    if ($message === null && ($device['tenthietbi'] === '' || $device['somay'] === '' || $device['bophansh'] === '')) {
-        $message = 'Tên thiết bị, số máy và bộ phận sử dụng không được để trống';
+    // Trang Đội cho phép để trống số máy khi sửa
+    if ($message === null && ($device['tenthietbi'] === '' || (!$teamMode && $device['somay'] === '') || $device['bophansh'] === '')) {
+        $message = $teamMode
+            ? 'Tên thiết bị và bộ phận sử dụng không được để trống'
+            : 'Tên thiết bị, số máy và bộ phận sử dụng không được để trống';
     } elseif ($message === null && $teamScope !== null && !in_array(strtoupper($device['bophansh']), $teamScope, true)) {
         $message = 'Chỉ được sửa thiết bị thuộc bộ phận của bạn';
     }
@@ -324,9 +333,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax_edit_device'])) 
             if (!$old) {
                 $message = 'Không tìm thấy thiết bị';
             } else {
-                $stmt = $db->prepare("SELECT stt FROM thietbihckd_iso WHERE mavattu = :mavattu AND somay = :somay AND stt != :stt LIMIT 1");
-                $stmt->execute([':mavattu' => $device['mavattu'], ':somay' => $device['somay'], ':stt' => $stt]);
-                if ($stmt->fetchColumn() !== false) {
+                // Không có số máy thì không xác định được trùng thiết bị
+                $duplicate = false;
+                if ($device['somay'] !== '') {
+                    $stmt = $db->prepare("SELECT stt FROM thietbihckd_iso WHERE mavattu = :mavattu AND somay = :somay AND stt != :stt LIMIT 1");
+                    $stmt->execute([':mavattu' => $device['mavattu'], ':somay' => $device['somay'], ':stt' => $stt]);
+                    $duplicate = $stmt->fetchColumn() !== false;
+                }
+                if ($duplicate) {
                     $message = 'Thiết bị có mã vật tư và số máy này đã tồn tại';
                 } else {
                     $db->beginTransaction();
@@ -1041,6 +1055,7 @@ if ($sortOrder === 'doith') {
 } elseif ($sortOrder === 'quarter') {
     $firstMonthExpression = 'MIN(CAST(k.thang_thuchien AS UNSIGNED))';
     $orderByClause = "ORDER BY
+        t.loaitb ASC,
         CASE
             WHEN $firstMonthExpression IS NULL THEN 5
             WHEN $firstMonthExpression BETWEEN 1 AND 3 THEN 1
@@ -1049,7 +1064,6 @@ if ($sortOrder === 'doith') {
             ELSE 4
         END ASC,
         $firstMonthExpression ASC,
-        t.loaitb ASC,
         t.tenthietbi ASC";
 } elseif ($sortOrder === 'mavattu') {
     $orderByClause = 'ORDER BY t.mavattu ASC, t.stt ASC';
@@ -2373,7 +2387,7 @@ require_once __DIR__ . '/views/layouts/header.php';
                     <input type="text" id="addDevKyHieu" placeholder="Để trống = số máy" style="<?= $fieldStyle ?>">
                 </div>
                 <div>
-                    <label style="font-size:13px;">Số máy *</label>
+                    <label style="font-size:13px;">Số máy <span id="addDevSoMayMark">*</span></label>
                     <input type="text" id="addDevSoMay" style="<?= $fieldStyle ?>">
                 </div>
                 <div>
@@ -2416,10 +2430,15 @@ require_once __DIR__ . '/views/layouts/header.php';
     <script>
     let addDeviceMode = 'add';
     let addDeviceStt = 0;
+    const SERIAL_OPTIONAL_ON_EDIT = <?= $teamMode ? 'true' : 'false' ?>;
+
+    const isSerialOptional = () => SERIAL_OPTIONAL_ON_EDIT && addDeviceMode === 'edit';
+    const updateSerialMark = () => { document.getElementById('addDevSoMayMark').hidden = isSerialOptional(); };
 
     function openAddDeviceModal() {
         addDeviceMode = 'add';
         addDeviceStt = 0;
+        updateSerialMark();
         document.getElementById('addDeviceError').style.display = 'none';
         document.querySelector('#addDeviceModal h3').textContent = '➕ Thêm thiết bị vào danh mục';
         document.getElementById('deviceModalDescription').textContent = 'Thiết bị mới được lưu vào danh mục thiết bị HC/KĐ và hiện trong danh sách để lập kế hoạch năm <?= $nam ?>.';
@@ -2433,6 +2452,7 @@ require_once __DIR__ . '/views/layouts/header.php';
         const d = btn.dataset;
         addDeviceMode = 'copy';
         addDeviceStt = 0;
+        updateSerialMark();
         const setSelect = (id, val) => {
             const sel = document.getElementById(id);
             if (val && Array.from(sel.options).some(o => o.value === val)) sel.value = val;
@@ -2457,6 +2477,7 @@ require_once __DIR__ . '/views/layouts/header.php';
         const d = btn.dataset;
         addDeviceMode = 'edit';
         addDeviceStt = parseInt(d.stt, 10) || 0;
+        updateSerialMark();
         const setSelect = (id, val) => {
             const sel = document.getElementById(id);
             if (val && Array.from(sel.options).some(o => o.value === val)) sel.value = val;
@@ -2489,8 +2510,10 @@ require_once __DIR__ . '/views/layouts/header.php';
         const errEl = document.getElementById('addDeviceError');
         const btn = document.getElementById('addDeviceSubmit');
         errEl.style.display = 'none';
-        if (!value('addDevTen') || !value('addDevSoMay') || !value('addDevBoPhan')) {
-            errEl.textContent = 'Tên thiết bị, số máy và bộ phận sử dụng không được để trống.';
+        if (!value('addDevTen') || (!isSerialOptional() && !value('addDevSoMay')) || !value('addDevBoPhan')) {
+            errEl.textContent = isSerialOptional()
+                ? 'Tên thiết bị và bộ phận sử dụng không được để trống.'
+                : 'Tên thiết bị, số máy và bộ phận sử dụng không được để trống.';
             errEl.style.display = 'block';
             return;
         }

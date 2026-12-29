@@ -105,7 +105,6 @@ switch ($action) {
         break;
 
     case 'saveQuarter':
-    case 'saveMonth':
     case 'saveDonVi':
     case 'saveGhiChu':
     case 'applyDefaults':

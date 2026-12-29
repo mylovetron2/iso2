@@ -58,9 +58,11 @@ PHP);
                 (2, 2, 2026, 'Chỉ có ở KH chính', 'S-CU', 'TO', 0),
                 (3, 3, 2026, 'Máy của TH', 'S-TH', 'TO', 0),
                 (4, 4, 2026, 'Máy của TV', 'S-TV', 'TO', 0);
-            CREATE TABLE hososcbd_iso (stt INTEGER, hoso TEXT, ngayth TEXT, ngaykt TEXT, ttktafter TEXT, ghichufinal TEXT);
+            CREATE TABLE hososcbd_iso (stt INTEGER, hoso TEXT, ngayth TEXT, ngaykt TEXT, ttktafter TEXT, ghichufinal TEXT,
+                mavt TEXT, somay TEXT, model TEXT);
             CREATE TABLE ngthuchien_iso (stt INTEGER, mahoso TEXT, hoten TEXT);
-            CREATE TABLE hososcbd_doi_iso (stt INTEGER, ngayth TEXT, ngaykt TEXT, ghichufinal TEXT, nguoi_thuc_hien_iso TEXT, ttktafter TEXT);
+            CREATE TABLE hososcbd_doi_iso (stt INTEGER, ngayth TEXT, ngaykt TEXT, ghichufinal TEXT, nguoi_thuc_hien_iso TEXT, ttktafter TEXT,
+                mavt TEXT, somay TEXT, model TEXT);
             CREATE TABLE baoduong_dinhky_chitiet_iso (id INTEGER, kehoach_id INTEGER, nguoi_thuc_hien TEXT);
             CREATE TABLE hososcbd_pending_edits (id INTEGER, hososcbd_stt INTEGER, record_type TEXT, status TEXT, data_json TEXT);
             CREATE TABLE kh_tam_file (id INTEGER PRIMARY KEY, loai TEXT, nam INTEGER, don_vi TEXT, phien_ban INTEGER,
@@ -102,7 +104,8 @@ PHP);
         string $token = '',
         bool $admin = false,
         string $entry = 'kehoachbaoduong2027.php',
-        ?string $formBody = null
+        ?string $formBody = null,
+        string $formType = 'application/x-www-form-urlencoded'
     ): string
     {
         $body = $formBody ?? ($json === null ? '' : json_encode($json));
@@ -120,7 +123,7 @@ PHP);
         $env['QUERY_STRING'] = $query;
         $env['SCRIPT_FILENAME'] = $script;
         $env['SCRIPT_NAME'] = '/' . $entry;
-        $env['CONTENT_TYPE'] = $formBody === null ? 'application/json' : 'application/x-www-form-urlencoded';
+        $env['CONTENT_TYPE'] = $formBody === null ? 'application/json' : $formType;
         $env['CONTENT_LENGTH'] = (string)strlen($body);
         $env['HTTP_X_CSRF_TOKEN'] = $token;
         $process = proc_open([$this->cgi, '-d', 'display_errors=0', '-d', 'auto_prepend_file=' . $this->bootstrap],
@@ -218,6 +221,52 @@ PHP);
         self::assertSame('Máy trong danh mục', $this->db->query('SELECT tenvt FROM thietbi_iso WHERE stt = 1')->fetchColumn());
     }
 
+    private function rowCountOf(string $table, string $where): int
+    {
+        return (int)$this->db->query("SELECT COUNT(*) FROM $table WHERE $where")->fetchColumn();
+    }
+
+    public function testDeletingRemovesDeviceAndBothYearsForGood(): void
+    {
+        $this->db->exec("INSERT INTO thietbi_iso (stt, mavt, tenvt, somay, model, madv) VALUES (5, 'E', 'Máy TV cũ', 'S-E', '', 'TV');
+            INSERT INTO ke_hoach_bao_duong_dinh_ky_iso (id, thietbi_id, nam, ten_thietbi, so_serial, qui_2) VALUES
+            (5, 5, 2026, 'Máy TV cũ', 'S-E', 'TO'),
+            (10, 4, 2027, 'Máy của TV', 'S-TV', 'TO'), (11, 4, 2027, 'Máy của TV', 'S-TV', 'TP')");
+        $token = $this->token();
+
+        // Tài khoản đội KTKT không xóa được thiết bị đơn vị khác, nhưng xóa được của đơn vị mình.
+        self::assertFalse($this->post('deleteRow', ['plan_id' => 10], $token)['success']);
+        self::assertSame(1, $this->rowCountOf('thietbi_iso', 'stt = 4'));
+        self::assertTrue($this->post('deleteRow', ['plan_id' => self::ID + 2], $token)['success']);
+
+        self::assertTrue($this->post('deleteRow', ['plan_id' => 10], $token, true)['success']);
+        self::assertTrue($this->post('deleteRow', ['plan_id' => 0, 'ref_id' => 5], $token, true)['success']);
+
+        self::assertFalse($this->row(2));
+        self::assertSame(0, $this->rowCountOf('thietbi_iso', 'stt IN (1, 4, 5)'));
+        self::assertSame(0, $this->rowCountOf('ke_hoach_bao_duong_dinh_ky_iso', 'thietbi_id IN (1, 4, 5)'));
+        $names = $this->names($this->page('', true));
+        self::assertSame([], array_intersect(['MPL 024', 'Máy của TV', 'Máy TV cũ'], $names));
+        self::assertContains('Tời WLU', $names);
+    }
+
+    public function testDeletingIsRefusedWhenDeviceHasRepairDossierOrOtherYearPlan(): void
+    {
+        $this->db->exec("INSERT INTO hososcbd_iso (stt, mavt, somay, model) VALUES (1, 'D', 'S-TV', '');
+            INSERT INTO thietbi_iso (stt, mavt, tenvt, somay, model, madv) VALUES (5, 'E', 'Máy TV cũ', 'S-E', '', 'TV');
+            INSERT INTO ke_hoach_bao_duong_dinh_ky_iso (id, thietbi_id, nam, ten_thietbi, so_serial) VALUES
+            (5, 5, 2026, 'Máy TV cũ', 'S-E'), (20, 5, 2025, 'Máy TV cũ', 'S-E')");
+        $token = $this->token();
+
+        foreach ([4 => 'hồ sơ sửa chữa', 5 => 'năm 2025'] as $refId => $reason) {
+            $result = $this->post('deleteRow', ['ref_id' => $refId], $token, true);
+            self::assertFalse($result['success']);
+            self::assertStringContainsString($reason, $result['message']);
+        }
+        self::assertSame(2, $this->rowCountOf('thietbi_iso', 'stt IN (4, 5)'));
+        self::assertSame(3, $this->rowCountOf('ke_hoach_bao_duong_dinh_ky_iso', 'thietbi_id IN (4, 5)'));
+    }
+
     public function testAddAndDeleteRowsAndRejectForeignOrOldVersionRows(): void
     {
         $token = $this->token();
@@ -256,6 +305,10 @@ PHP);
         $page = $this->page();
         self::assertSame(['GTET'], $this->names($page));
         self::assertSame('7', trim($page->evaluate('string(//tr[contains(@class, "plan-row")]/td[contains(@class, "stt-cell")])')));
+        self::assertSame(2, $page->query('//button[@disabled and (contains(., "Nhập mới BDDK ĐVLTH")'
+            . ' or contains(., "Cập nhật loại máy ĐVLTH"))]')->length);
+        self::assertSame(0, $page->query('//a[starts-with(@href, "nhap_kh_baoduong_dvlth.php")'
+            . ' or @href="cap_nhat_loai_may_dvlth_web.php"]')->length);
 
         $this->db->exec("DELETE FROM kh_tam_file WHERE don_vi = 'ĐVLTH'");
         self::assertSame(['Máy của TH'], $this->names($this->page()));
@@ -288,7 +341,7 @@ PHP);
         self::assertContains('MPL 024', $adminNames);
     }
 
-    public function testXsctbdvlImagePlanShowsAndSavesExactMonths(): void
+    public function testXsctbdvlImagePlanShowsQuartersAndKeepsPrintedMonths(): void
     {
         $this->db->exec("UPDATE users SET madv = 'XSCTBĐVL';
             INSERT INTO kh_tam_file (id, loai, nam, don_vi, phien_ban, trang_thai) VALUES (4, 'BDDK', 2027, 'XSCTBĐVL', 1, 'nhap');
@@ -300,8 +353,9 @@ PHP);
 
         $page = $this->page();
         $row = '//tr[@id="plan-row-' . (self::ID + 5) . '"]';
-        self::assertSame(12, $page->query('//th[contains(@class, "month-col")]')->length);
-        self::assertSame(3, $page->query("$row//button[contains(@class, 'month-btn') and contains(@class, 'active')]")->length);
+        self::assertSame(4, $page->query('//th[contains(@class, "q-col")]')->length);
+        self::assertSame(1, $page->query("$row//button[contains(@class, 'q-btn') and contains(@class, 'active')]")->length);
+        self::assertSame(1, $page->query("$row//button[contains(@class, 'q1') and @data-mark='TO']")->length);
         self::assertSame('Người/Đơn vị quản lý thiết bị: Vũ Xuân Diệu',
             $page->evaluate("string($row/td[last()]/input[contains(@class, 'note-input')]/@value)"));
 
@@ -326,21 +380,36 @@ PHP);
         self::assertSame(3, substr_count($deviceXml, 'FFFF00'));
 
         $token = $this->token();
-        self::assertTrue($this->post('saveMonth', ['plan_id' => self::ID + 5, 'month' => 3, 'planned' => false], $token)['success']);
-        self::assertSame([1, 1, 0, 'TO'], [
-            (int)$this->row(5)['thang_1'], (int)$this->row(5)['thang_2'], (int)$this->row(5)['thang_3'], $this->row(5)['qui_1'],
-        ]);
+        $months = fn(int $id): string => implode('', array_map(
+            fn(int $month): int => (int)$this->row($id)['thang_' . $month],
+            range(1, 12)
+        ));
+        $save = fn(array $quarters): array => $this->post(
+            'saveQuarter',
+            ['plan_id' => self::ID + 5, 'quarters' => $quarters],
+            $token
+        );
+        $this->db->exec('UPDATE kh_tam_baoduong SET thang_1 = 0 WHERE id = 5');
+
+        // Đổi TO thành TP giữ nguyên tháng chép từ ảnh; quý mới chọn lấy cả ba tháng.
+        self::assertTrue($save([1 => 'TP', 2 => 'TO', 3 => '', 4 => ''])['success']);
+        self::assertSame('011111000000', $months(5));
+        $page = $this->page();
+        self::assertSame(1, $page->query("$row//button[contains(@class, 'q1') and @data-mark='TP' and contains(@class, 'active')]")->length);
+        self::assertSame(1, $page->query("$row//button[contains(@class, 'q2') and @data-mark='TO' and contains(@class, 'active')]")->length);
+
+        self::assertTrue($save([1 => '', 2 => 'TO', 3 => '', 4 => ''])['success']);
+        self::assertSame('000111000000', $months(5));
+        self::assertSame(1, $this->page()->query("$row//button[contains(@class, 'q-btn') and contains(@class, 'active')]")->length);
+
         $added = $this->post('addRow', [
-            'ten_thietbi' => 'Thiết bị XSCT mới', 'so_serial' => 'XSCT-NEW', 'months' => [1, 4, 12],
-            'quarters' => [], 'donvi_lam_chinh' => '', 'donvi_lam_phu' => '', 'ghi_chu' => '',
+            'ten_thietbi' => 'Thiết bị XSCT mới', 'so_serial' => 'XSCT-NEW',
+            'quarters' => [1 => '', 2 => '', 3 => '', 4 => 'TP'],
+            'donvi_lam_chinh' => '', 'donvi_lam_phu' => '', 'ghi_chu' => '',
         ], $token);
         self::assertTrue($added['success']);
-        $newRow = $this->row($added['plan_id'] - self::ID);
-        self::assertSame([1, 0, 1, 1, 'TO', 'TO', 'TO'], [
-            (int)$newRow['thang_1'], (int)$newRow['thang_2'], (int)$newRow['thang_4'], (int)$newRow['thang_12'],
-            $newRow['qui_1'], $newRow['qui_2'], $newRow['qui_4'],
-        ]);
-        self::assertFalse($this->post('saveMonth', ['plan_id' => self::ID + 5, 'month' => 13, 'planned' => true], $token)['success']);
+        self::assertSame('000000000111', $months($added['plan_id'] - self::ID));
+        self::assertSame('TP', $this->row($added['plan_id'] - self::ID)['qui_4']);
     }
 
     public function testXsctbdvlImportPageShowsTheImageTranscription(): void
@@ -366,6 +435,73 @@ PHP);
         self::assertStringContainsString('Đã nạp dữ liệu XSCTBĐVL; nút Nạp đã được gỡ.', $afterImport);
         self::assertStringNotContainsString('Nạp 29 dòng vào bảng tạm', $afterImport);
         self::assertStringNotContainsString('nhap_kh_baoduong_xsctbdvl.php', $this->request());
+    }
+
+    public function testXsctbdvlExcelImportMergesIntoCurrentListWithoutDuplicates(): void
+    {
+        $this->db->exec("UPDATE users SET madv = 'XSCTBĐVL';
+            INSERT INTO kh_tam_file (id, loai, nam, don_vi, phien_ban) VALUES (4, 'BDDK', 2027, 'XSCTBĐVL', 1);
+            INSERT INTO kh_tam_baoduong (id, file_id, dong_excel, nhom, stt, ten_thietbi, so_may, qui_1, qui_2, qui_3, qui_4,
+                thang_2, ghi_chu) VALUES (5, 4, 1, '', '1', 'Thiết bị đã có', 'OLD-1', 'TO', '', '', '', 1, 'Giữ nguyên');
+            INSERT INTO thietbi_iso VALUES (9, 'V', 'Vỏ trạm đo', 'ML-04', '', 'TV', '2011-01-01', 'MM-009', '');
+            INSERT INTO ke_hoach_bao_duong_dinh_ky_iso (id, thietbi_id, nam, ten_thietbi, so_serial, qui_3, qui_3_hoantat,
+                donvi_lam_chinh) VALUES (9, 9, 2026, 'Vỏ trạm đo', 'ML-04', 'TO', 1, 'XSCTBĐVL')");
+
+        $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $book->getActiveSheet();
+        $sheet->fromArray([
+            ['STT', 'Họ máy', 'Tên thiết bị', 'Số S/N', 'Nhóm SC', 'Quí 1', 'Quí 2', 'Quí 3', 'Quí 4',
+                'Đơn vị làm chính', 'Đơn vị làm phụ', 'Ghi chú'],
+            [1, 'Container', 'Vỏ trạm đo', 'ML-04', '', '', '✓', '', '', 'XSCTBĐVL', 'TV', ''],
+            [1, 'Container', 'Vỏ trạm đo', 'ML-04', '', '', '', '', 'TP', 'XSCTBĐVL', 'TV', ''],
+            [2, '', 'Thiết bị  đã có', 'old-1', '', '', '', '', '', 'XSCTBĐVL', 'TV', ''],
+            [3, '', 'Máy của đội khác', 'X', '', '', '', '', '', 'CNM', 'ĐVLTH', ''],
+        ]);
+        foreach (['G2', 'H4'] as $cell) {
+            $sheet->getStyle($cell)->getFill()->setFillType('solid')->getStartColor()->setRGB('C6EFCE');
+        }
+        $file = tempnam(sys_get_temp_dir(), 'nt_xlsx_');
+        try {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($file);
+            $content = (string)file_get_contents($file);
+        } finally {
+            unlink($file);
+        }
+
+        $page = 'nhap_kh_baoduong_xsctbdvl_excel.php';
+        self::assertSame(1, preg_match('/name="csrf_token" value="([a-f0-9]+)"/',
+            $this->request('', null, '', false, $page), $csrf));
+        $boundary = 'nt' . bin2hex(random_bytes(8));
+        $body = '';
+        foreach (['csrf_token' => $csrf[1], 'action' => 'preview'] as $name => $value) {
+            $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n";
+        }
+        $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"excel\"; filename=\"kh.xlsx\"\r\n"
+            . "Content-Type: application/octet-stream\r\n\r\n$content\r\n--$boundary--\r\n";
+        $preview = $this->request('', null, '', false, $page, $body, "multipart/form-data; boundary=$boundary");
+        self::assertStringContainsString('1 mới, 1 đã có sẽ bỏ qua', $preview);
+        self::assertSame(1, preg_match('/name="token" value="([a-f0-9]+)"/', $preview, $token));
+
+        $saved = $this->request('', null, '', false, $page,
+            http_build_query(['csrf_token' => $csrf[1], 'action' => 'save', 'token' => $token[1]]));
+        self::assertStringContainsString('Đã thêm 1 thiết bị; bỏ qua 1', $saved);
+        $rows = $this->db->query('SELECT * FROM kh_tam_baoduong WHERE file_id = 4 ORDER BY dong_excel')->fetchAll(PDO::FETCH_ASSOC);
+        self::assertSame(['Thiết bị đã có', 'Vỏ trạm đo'], array_column($rows, 'ten_thietbi'));
+        self::assertSame(['Giữ nguyên', ''], array_column($rows, 'ghi_chu'));
+        self::assertSame(['Container', 'TV', '', 'TO', '', 'TP'], [
+            $rows[1]['nhom'], $rows[1]['donvi_phu'], $rows[1]['qui_1'], $rows[1]['qui_2'], $rows[1]['qui_3'], $rows[1]['qui_4'],
+        ]);
+        self::assertSame([0, 1, 0, 1], array_map(
+            fn(int $month): int => (int)$rows[1]["thang_$month"],
+            [3, 4, 7, 12]
+        ));
+
+        // Kế hoạch chính của thiết bị này (thuộc đơn vị TV) thành dòng tham khảo, không hiện thêm một dòng riêng.
+        $admin = $this->page('', true);
+        self::assertCount(1, array_keys($this->names($admin), 'Vỏ trạm đo', true));
+        $row = '//tr[@id="plan-row-' . (self::ID + (int)$rows[1]['id']) . '"]';
+        self::assertSame(1, $admin->query("$row//i[contains(@class, 'fa-check')]")->length);
+        self::assertSame(1, $this->page()->query('//a[@href="nhap_kh_baoduong_xsctbdvl_excel.php"]')->length);
     }
 
     public function testWordExportUsesImportedRows(): void

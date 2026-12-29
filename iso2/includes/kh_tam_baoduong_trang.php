@@ -15,22 +15,23 @@ require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/permissions.php';
 require_once __DIR__ . '/kehoach_nam.php';
 require_once __DIR__ . '/kh_tam_baoduong.php';
+require_once __DIR__ . '/kh_tam_baoduong_dvlth_replace.php';
 requireAuth();
 header('Content-Type: text/html; charset=UTF-8');
 $db = getDBConnection();
 $isAdmin = hasRole(ROLE_ADMIN);
-if (!$isAdmin && ($donVi !== 'PVT'
-    || !hasPermission('kehoachbaoduong.view')
-    || !hasPermission('kehoach_kiemdinh_doi.view'))) {
-    http_response_code(403);
-    exit('Bạn không có quyền nhập kế hoạch BDDK PVT.');
-}
 if (!$isAdmin) {
     $stmt = $db->prepare('SELECT madv FROM users WHERE stt = ? LIMIT 1');
     $stmt->execute([$_SESSION['user_id'] ?? 0]);
-    if (strtoupper(trim((string)$stmt->fetchColumn())) !== 'PVT') {
+    $madv = mb_strtoupper(trim((string)$stmt->fetchColumn()), 'UTF-8');
+    $allowedPvt = $donVi === 'PVT' && $madv === 'PVT'
+        && hasPermission('kehoachbaoduong.view') && hasPermission('kehoach_kiemdinh_doi.view');
+    $allowedDvlth = $donVi === 'ĐVLTH' && in_array($madv, ['TH', 'CNC', 'DVLTH', 'ĐVLTH'], true)
+        && hasPermission('kehoachbaoduong.edit')
+        && kehoachNormalizeYear($_POST['nam'] ?? $_GET['nam'] ?? 2027) === 2027;
+    if (!$allowedPvt && !$allowedDvlth) {
         http_response_code(403);
-        exit('Chỉ tài khoản thuộc PVT được nhập kế hoạch BDDK PVT.');
+        exit('Bạn không có quyền nhập kế hoạch BDDK của đơn vị này.');
     }
 }
 
@@ -80,6 +81,15 @@ try {
             $doc['canh_bao'][] = "Không dòng nào có đơn vị phụ trợ là $donVi. Kiểm tra lại có đúng file của $tenDonVi không.";
         }
         $preview = $doc + ['nam_chon' => $nam, 'ten_file' => basename((string)$file['name']), 'token' => bin2hex(random_bytes(16))];
+        if (isset($_POST['replace_old'])) {
+            if ($donVi !== 'ĐVLTH' || $nam !== 2027 || $doc['nam'] !== 2027) {
+                throw new RuntimeException('Chỉ được thay thế BDDK ĐVLTH năm 2027 bằng file có tiêu đề năm 2027.');
+            }
+            if (!array_intersect(['ĐVLTH', 'DVLTH', 'TH', 'CNC'], $donViPhu)) {
+                throw new RuntimeException('File không có đơn vị phụ trợ ĐVLTH; không thể thay thế dữ liệu cũ.');
+            }
+            $preview['replace_snapshot'] = khTamBdDvlthReplacementSnapshot($db);
+        }
         $_SESSION[$previewKey] = $preview;
         $rows = $preview['rows'];
         $warnings = $preview['canh_bao'];
@@ -91,9 +101,16 @@ try {
                 || !hash_equals($savedPreview['token'], $token)) {
                 throw new RuntimeException('Bản xem trước đã hết hạn, hãy tải file lên lại.');
             }
-            $version = khTamBdLuu($db, $nam, $donVi, $savedPreview['rows'], (string)($_SESSION['username'] ?? ''), $savedPreview['ten_file']);
+            if (isset($savedPreview['replace_snapshot'])) {
+                if ($donVi !== 'ĐVLTH' || $nam !== 2027) throw new RuntimeException('Không được thay thế dữ liệu của đơn vị này.');
+                $version = khTamBdDvlthReplace($db, $savedPreview['rows'], (string)($_SESSION['username'] ?? ''),
+                    $savedPreview['ten_file'], $savedPreview['replace_snapshot']['token']);
+                $msg = 'Đã nhập ' . count($savedPreview['rows']) . " thiết bị, phiên bản $version; đã xóa vĩnh viễn các phiên bản BDDK ĐVLTH 2027 cũ.";
+            } else {
+                $version = khTamBdLuu($db, $nam, $donVi, $savedPreview['rows'], (string)($_SESSION['username'] ?? ''), $savedPreview['ten_file']);
+                $msg = 'Đã lưu ' . count($savedPreview['rows']) . " thiết bị, phiên bản $version. Các bản trước và liên kết của chúng vẫn được giữ; bản mới chưa liên kết.";
+            }
             unset($_SESSION[$previewKey]);
-            $msg = 'Đã lưu ' . count($savedPreview['rows']) . " thiết bị, phiên bản $version. Các bản trước và liên kết của chúng vẫn được giữ; bản mới chưa liên kết.";
         } elseif ($action === 'cancel') {
             unset($_SESSION[$previewKey]);
         } elseif ($action !== '') {
@@ -155,13 +172,23 @@ td.subgroup { background: #f1f5f9; padding-left: 22px; font-weight: bold; }
     <form method="post" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="<?= $h($csrf) ?>"><input type="hidden" name="nam" value="<?= $h($nam) ?>">
       <label>File Excel: <input type="file" name="excel" accept=".xlsx,.xls" required></label>
+      <?php if ($donVi === 'ĐVLTH' && $nam === 2027): ?>
+      <label><input type="checkbox" name="replace_old" value="1"> Xóa vĩnh viễn các bản BDDK ĐVLTH 2027 cũ sau khi nhập thành công</label>
+      <?php endif; ?>
       <button name="action" value="preview">Tải lên và xem trước</button>
     </form>
     <?php if ($preview): ?>
+    <?php if (isset($preview['replace_snapshot'])): ?>
+    <p class="err"><strong>Thay thế vĩnh viễn:</strong> sẽ xóa <?= count($preview['replace_snapshot']['files']) ?> phiên bản
+       với <?= (int)$preview['replace_snapshot']['row_count'] ?> dòng BDDK ĐVLTH 2027, gồm cả bản đã trình ký và các liên kết trên dòng.
+       Chỉ xóa sau khi lưu bản mới thành công. Hãy sao lưu CSDL trước khi xác nhận.</p>
+    <?php endif; ?>
     <form method="post">
       <input type="hidden" name="csrf" value="<?= $h($csrf) ?>"><input type="hidden" name="nam" value="<?= $h($nam) ?>">
       <input type="hidden" name="token" value="<?= $h($preview['token']) ?>">
-      <button name="action" value="save" onclick="return confirm('Lưu thành phiên bản mới? Trang kế hoạch <?= $h($nam) ?> sẽ dùng bản này; chỉnh sửa trên bản cũ không được chuyển sang.')">Lưu vào CSDL</button>
+      <button name="action" value="save" onclick="return confirm(<?= $h(json_encode(isset($preview['replace_snapshot'])
+          ? 'Xóa vĩnh viễn tất cả bản BDDK ĐVLTH 2027 cũ sau khi nhập thành công? Hãy chắc chắn đã sao lưu CSDL.'
+          : 'Lưu thành phiên bản mới? Trang kế hoạch sẽ dùng bản này; chỉnh sửa trên bản cũ không được chuyển sang.', JSON_UNESCAPED_UNICODE | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>)"><?= isset($preview['replace_snapshot']) ? 'Nhập mới và xóa bản cũ' : 'Lưu vào CSDL' ?></button>
       <button name="action" value="cancel">Hủy</button>
     </form>
     <?php elseif ($info): ?><button type="button" onclick="window.print()">In bản đã lưu</button><?php endif; ?>
