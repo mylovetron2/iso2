@@ -41,7 +41,7 @@ final class KeHoachNamYearTest extends TestCase
         $this->assertSame('Đội Địa vật lý Tổng hợp', kehoachPrintBoPhanLabel('ĐVLTH'));
         $this->assertSame('Đội Địa vật lý Tổng hợp', kehoachPrintBoPhanLabel('DVLTH'));
         $this->assertSame('Đội Địa vật lý Tổng hợp', kehoachPrintBoPhanLabel('__dvl_tonghop__'));
-        $this->assertSame('XDT+XCK', kehoachPrintBoPhanLabel('__xdt_xck__'));
+        $this->assertSame('Xưởng sữa chữa thiết bị Địa vật lý', kehoachPrintBoPhanLabel('__xdt_xck__'));
         $this->assertSame('CNM', kehoachPrintBoPhanLabel('CNM'));
         $this->assertSame('Kiểm Tra Khai Thác', kehoachPrintBoPhanLabel(''));
     }

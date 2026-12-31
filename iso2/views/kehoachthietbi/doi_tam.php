@@ -9,6 +9,13 @@ $rows = $keHoachTam['rows'];
 $cot = keHoachDoiTamCot($donViTam);
 $cotBang = array_intersect_key($cot, array_flip(['ten_moi', 'ky_hieu', 'so_may', 'nam_sx', 'hang_sx']));
 $soCot = count($cotBang) + ($isLocked ? 17 : 18);
+$nhomOptions = [];
+foreach ($rows as $row) {
+    $nhomFull = trim((string)($row['nhom'] ?? ''));
+    if ($nhomFull !== '' && !in_array($nhomFull, $nhomOptions, true)) {
+        $nhomOptions[] = $nhomFull;
+    }
+}
 $text = static fn($value): string => nl2br($escape($value), false);
 // Ô có xuống dòng phải dùng textarea, nếu không trình duyệt sẽ bỏ mất dấu xuống dòng khi lưu.
 $oNhap = static function (string $name, string $value, string $label, string $formId) use ($escape): string {
@@ -83,7 +90,7 @@ require __DIR__ . '/../layouts/header.php';
     .ktkt-dialog::backdrop { background: rgba(15, 23, 42, .5); }
     .ktkt-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; margin: 14px 0; }
     .ktkt-dialog label { display: block; font-size: 13px; font-weight: 600; color: #475569; }
-    .ktkt-dialog input:not([type=hidden]), .ktkt-dialog textarea { display: block; width: 100%; margin-top: 3px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 10px; font-weight: 400; color: #0f172a; }
+    .ktkt-dialog input:not([type=hidden]), .ktkt-dialog textarea, .ktkt-dialog select { display: block; width: 100%; margin-top: 3px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 10px; font-weight: 400; color: #0f172a; background: #fff; }
     .ktkt-wide { grid-column: 1 / -1; }
     .ktkt-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
     #ktkt-dialog-error { color: #b91c1c; font-size: 14px; margin-bottom: 8px; }
@@ -313,7 +320,16 @@ require __DIR__ . '/../layouts/header.php';
                     <div class="ktkt-fields">
                         <?php foreach ($cot as $name => [$label, $max]): ?>
                             <label class="<?= in_array($name, ['ten_thietbi', 'ten_moi', 'nhom', 'ghi_chu', 'ghi_chu_thang'], true) ? 'ktkt-wide' : '' ?>"><?= $escape($label) ?>
-                                <textarea name="<?= $name ?>" maxlength="<?= $max ?>" rows="<?= in_array($name, ['ten_thietbi', 'nhom', 'so_may'], true) ? 2 : 1 ?>" <?= $name === 'ten_thietbi' ? 'required' : '' ?>></textarea>
+                                <?php if ($name === 'nhom'): ?>
+                                    <select name="nhom">
+                                        <option value="">Chưa phân nhóm</option>
+                                        <?php foreach ($nhomOptions as $nhomOption): ?>
+                                            <option value="<?= $escape($nhomOption) ?>"><?= $escape($nhomOption) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                <?php else: ?>
+                                    <textarea name="<?= $name ?>" maxlength="<?= $max ?>" rows="<?= in_array($name, ['ten_thietbi', 'so_may'], true) ? 2 : 1 ?>" <?= $name === 'ten_thietbi' ? 'required' : '' ?>></textarea>
+                                <?php endif; ?>
                             </label>
                         <?php endforeach; ?>
                     </div>

@@ -337,10 +337,19 @@ PHP);
         $query = 'doi=1&tam=1&nam=2027&bophansh=KTKT';
         $db = new PDO('sqlite:' . $this->dbFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $db->exec("UPDATE kh_tam_hieuchuan SET ky_hieu = 'KTKT-01' WHERE id = 1;
-            INSERT INTO kh_tam_hieuchuan (id, file_id, dong_excel, ten_thietbi)
-                VALUES (5, 1, 2, 'KTKT chưa có tháng')");
+            INSERT INTO kh_tam_hieuchuan (id, file_id, dong_excel, stt, nhom, ten_thietbi)
+                VALUES (5, 1, 2, '9.9', '  I.   Nhóm  ', 'KTKT chưa có tháng'),
+                       (8, 1, 3, '8.8', 'II. Nhóm', 'Thiết bị nhóm hai'),
+                       (9, 1, 4, '9.1', 'VII. Thiết Bị An Toàn Nghiêm Ngặt ATVSLĐ', 'Thiết bị ATVSLĐ đầu'),
+                       (10, 1, 5, '9.2', 'VI. Kiểm Định Thiết Bị Nâng Hạ', 'Thiết bị nâng hạ'),
+                       (11, 1, 6, '9.3', 'VII. Thiết Bị An Toàn Nghiêm Ngặt ATVSLĐ', 'Thiết bị ATVSLĐ cuối'),
+                       (12, 1, 7, '9.4', 'IX. Khác', 'Thiết bị khác')");
         $html = $this->request('GET', 'nam=2027');
         self::assertStringContainsString('Xuất Word', $html);
+        self::assertMatchesRegularExpression('/<select[^>]*name="nhom"[^>]*>/', $html);
+        self::assertStringContainsString('<option value="I. Nhóm">I. Nhóm</option>', $html);
+        self::assertStringContainsString('<option value="VI. Kiểm Định Thiết Bị Nâng Hạ">VI. Kiểm Định Thiết Bị Nâng Hạ</option>', $html);
+        self::assertStringContainsString('<option value="VII. Thiết Bị An Toàn Nghiêm Ngặt ATVSLĐ">VII. Thiết Bị An Toàn Nghiêm Ngặt ATVSLĐ</option>', $html);
         $word = $this->request('GET', $query, [], false, $page);
         self::assertStringContainsString('Content-Type: application/vnd.ms-word', $word);
         self::assertStringContainsString('BM.14.02', $word);
@@ -350,6 +359,15 @@ PHP);
         @$document->loadHTML('<?xml encoding="UTF-8">' . $word);
         $xpath = new DOMXPath($document);
         self::assertSame('KTKT-01', trim($xpath->evaluate('string(//tr[td[contains(., "Thiết bị")]]/td[3])')));
+        self::assertSame('1', trim($xpath->evaluate('string(//tr[td[contains(., "Thiết bị")]]/td[1])')));
+        self::assertSame('2', trim($xpath->evaluate('string(//tr[td[contains(., "KTKT chưa có tháng")]]/td[1])')));
+        self::assertSame('1', trim($xpath->evaluate('string(//tr[td[contains(., "Thiết bị nhóm hai")]]/td[1])')));
+        self::assertSame(1, $xpath->query('//tr[td[@colspan="19" and normalize-space(.)="I. Nhóm"]]')->length);
+        self::assertSame(1, $xpath->query('//tr[td[@colspan="19" and normalize-space(.)="VI. Kiểm Định Thiết Bị Nâng Hạ"]]')->length);
+        self::assertSame(1, $xpath->query('//tr[td[@colspan="19" and normalize-space(.)="VII. Thiết Bị An Toàn Nghiêm Ngặt ATVSLĐ"]]')->length);
+        self::assertSame(1, $xpath->query('//tr[td[@colspan="19" and normalize-space(.)="IX. Khác"]]')->length);
+        $groupHeaders = $xpath->query('//tr/td[@colspan="19"]');
+        self::assertSame('IX. Khác', trim($groupHeaders->item($groupHeaders->length - 1)->textContent));
         self::assertSame(12, $xpath->query('//tr[td[contains(., "KTKT chưa có tháng")]]/td[position() >= 7 and position() <= 18]')->length);
         self::assertSame(0, $xpath->query('//tr[td[contains(., "KTKT chưa có tháng")]]/td[@colspan]')->length);
         $visaTable = $xpath->query('//table[contains(concat(" ", normalize-space(@class), " "), " plain ")]/tr[td[contains(., "VISA:") and following-sibling::td[contains(., "Xưởng SCTB ĐVL") and contains(., "Ký, ghi rõ họ tên")]]]');
@@ -360,7 +378,7 @@ PHP);
         self::assertStringContainsString('width: 35%', $visaCells->item(1)->getAttribute('style'));
         self::assertStringContainsString('text-align: left', $visaCells->item(1)->getAttribute('style'));
         self::assertSame(1, $xpath->query('//table[@id="hrdftrtbl"]/preceding-sibling::table[1][contains(concat(" ", normalize-space(@class), " "), " plain ")]/tr/td[contains(., "VISA:")]')->length);
-        $monthCells = (new DOMXPath($document))->query('//tr[td[contains(., "Thiết bị")]]/td[position() >= 7 and position() <= 18]');
+        $monthCells = (new DOMXPath($document))->query('//tr[td[2][normalize-space(.)="<Thiết bị>"]]/td[position() >= 7 and position() <= 18]');
         self::assertSame(12, $monthCells->length);
         $markedMonths = [];
         foreach ($monthCells as $index => $cell) {

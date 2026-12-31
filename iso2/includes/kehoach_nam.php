@@ -83,7 +83,7 @@ function kehoachPrintBoPhanLabel(string $value): string
         case 'ĐVLTH':
         case 'DVLTH':
         case '__DVL_TONGHOP__': return 'Đội Địa vật lý Tổng hợp';
-        case '__XDT_XCK__': return 'XDT+XCK';
+        case '__XDT_XCK__': return 'Xưởng sữa chữa thiết bị Địa vật lý';
         case '': return 'Kiểm Tra Khai Thác';
         default: return $value;
     }

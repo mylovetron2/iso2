@@ -47,6 +47,42 @@ function keHoachDoiTamCotDong(string $donVi): array
     );
 }
 
+function keHoachDoiTamChuanHoaNhom(string $value): string
+{
+    $lines = preg_split('/\r\n|\r|\n/', $value) ?: [];
+    $normalized = [];
+    foreach ($lines as $line) {
+        $line = trim((string)preg_replace('/\s+/u', ' ', trim($line)));
+        if ($line !== '') {
+            $normalized[] = $line;
+        }
+    }
+    return implode("\n", $normalized);
+}
+
+/** Gom các dòng cùng nhóm thành một đoạn liên tục, kể cả nếu dữ liệu lưu bị xen nhóm. */
+function keHoachDoiTamGomTheoNhom(array $rows): array
+{
+    $groups = [];
+    $ungrouped = [];
+    foreach ($rows as $row) {
+        $group = keHoachDoiTamChuanHoaNhom((string)($row['nhom'] ?? ''));
+        if ($group === '') {
+            $ungrouped[] = $row;
+            continue;
+        }
+        $groups[$group][] = $row;
+    }
+    $ordered = [];
+    foreach ($groups as $groupRows) {
+        array_push($ordered, ...$groupRows);
+    }
+    if ($ungrouped !== []) {
+        array_push($ordered, ...$ungrouped);
+    }
+    return $ordered;
+}
+
 /** @return array{file:array|false,rows:array} */
 function keHoachDoiTamTai(PDO $db, string $donVi): array
 {
@@ -57,7 +93,13 @@ function keHoachDoiTamTai(PDO $db, string $donVi): array
     $stmt = $db->prepare('SELECT ' . implode(', ', keHoachDoiTamCotDong($donVi)) .
         ' FROM kh_tam_hieuchuan WHERE file_id = ? ORDER BY dong_excel, id');
     $stmt->execute([(int)$file['id']]);
-    return ['file' => $file, 'rows' => $stmt->fetchAll(PDO::FETCH_ASSOC)];
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rows as &$row) {
+        $row['nhom'] = keHoachDoiTamChuanHoaNhom((string)($row['nhom'] ?? ''));
+    }
+    unset($row);
+    $rows = keHoachDoiTamGomTheoNhom($rows);
+    return ['file' => $file, 'rows' => $rows];
 }
 
 function keHoachDoiTamSapXepQuy(array $rows): array
@@ -146,6 +188,7 @@ function keHoachDoiTamGhi(PDO $db, ActivityLogger $logger, string $donVi, array 
         foreach (keHoachDoiTamCot($donVi) as $key => [, $limit]) {
             $data[$key] = keHoachDoiTamVanBan($input, $key, $limit, $key === 'ten_thietbi');
         }
+        $data['nhom'] = keHoachDoiTamChuanHoaNhom($data['nhom']);
     }
     if ($action === 'plan' || $action === 'add') {
         $data['noi_thuc_hien'] = keHoachDoiTamVanBan($input, 'noi_thuc_hien', 255);

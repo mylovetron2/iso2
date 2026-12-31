@@ -34,6 +34,13 @@ require_once __DIR__ . '/includes/loai_thietbi.php';
 require_once __DIR__ . '/config/constants.php';
 $nam = kehoachResolveYear($_GET['nam'] ?? null, kehoachPlanYears($db));
 
+function kehoachIsKhacGroupName(string $name): bool
+{
+    $name = trim((string)preg_replace('/\A\s*(?:[IVXLCDM]+|\d+)\s*[.)]\s*/iu', '', trim($name)));
+    $normalized = mb_strtolower($name, 'UTF-8');
+    return in_array($normalized, ['khác', 'khac', 'loại khác', 'loai khac'], true);
+}
+
 // Lấy filters
 $search = $_GET['search'] ?? '';
 $loaitb = $_GET['loaitb'] ?? '';
@@ -84,6 +91,11 @@ if ($stagedExport) {
         }
         $groups[count($groups) - 1]['items'][] = $row;
     }
+    usort($groups, static function (array $a, array $b): int {
+        $aKhac = kehoachIsKhacGroupName((string)$a['name']);
+        $bKhac = kehoachIsKhacGroupName((string)$b['name']);
+        return $aKhac === $bKhac ? 0 : ($aKhac ? 1 : -1);
+    });
     $boPhanLabel = kehoachPrintBoPhanLabel($unit);
 } else {
 $where = ['1=1'];
@@ -178,6 +190,18 @@ $groups = [];
 foreach ($allData as $item) {
     $groups[trim((string)($item['loaitb'] ?? ''))][] = $item;
 }
+
+$normalGroups = [];
+$khacGroups = [];
+foreach ($groups as $loai => $items) {
+    $name = isset($loaiOptions[$loai]) ? (string)$loaiOptions[$loai] : ('Loại ' . $loai);
+    if (kehoachIsKhacGroupName($name)) {
+        $khacGroups[$loai] = $items;
+    } else {
+        $normalGroups[$loai] = $items;
+    }
+}
+$groups = $normalGroups + $khacGroups;
 
 $boPhanLabel = kehoachPrintBoPhanLabel($bophansh);
 }
@@ -331,7 +355,7 @@ header('Cache-Control: max-age=0');
             ?>
             <tr>
                 <?php if ($stagedExport): ?>
-                <td><?= htmlspecialchars((string)($item['stt'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                <td><?= $displaySTT++ ?></td>
                 <td><?= nl2br(htmlspecialchars($ten, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
                 <td><?= nl2br(htmlspecialchars($kyHieu, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>
                 <td><?= nl2br(htmlspecialchars((string)($item['so_may'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) ?></td>

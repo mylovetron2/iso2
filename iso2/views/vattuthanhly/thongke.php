@@ -14,7 +14,7 @@ require_once __DIR__ . '/../layouts/header.php';
             <?php if (!empty($items)): ?>
             <a href="thongke_vattu_thanh_ly.php?action=exportWord&tungay=<?php echo urlencode($tungay); ?>&denngay=<?php echo urlencode($denngay); ?>&search=<?php echo urlencode($search); ?>&phanloai_id=<?php echo urlencode($phanloai_id ?? ''); ?>&bophan=<?php echo urlencode($bophan ?? ''); ?>" 
                class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm">
-                <i class="fas fa-file-word mr-1"></i> Xuất Word
+                <i class="fas fa-file-word mr-1"></i> Biên bản sử dụng vt tiêu hao
             </a>
             <a href="thongke_vattu_thanh_ly.php?action=exportPhieuKSVT&tungay=<?php echo urlencode($tungay); ?>&denngay=<?php echo urlencode($denngay); ?>&search=<?php echo urlencode($search); ?>&phanloai_id=<?php echo urlencode($phanloai_id ?? ''); ?>&bophan=<?php echo urlencode($bophan ?? ''); ?>" 
                target="_blank"
@@ -23,13 +23,13 @@ require_once __DIR__ . '/../layouts/header.php';
             </a>
             <a href="thongke_vattu_thanh_ly.php?action=exportExcelProcurement&tungay=<?php echo urlencode($tungay); ?>&denngay=<?php echo urlencode($denngay); ?>&search=<?php echo urlencode($search); ?>&phanloai_id=<?php echo urlencode($phanloai_id ?? ''); ?>&bophan=<?php echo urlencode($bophan ?? ''); ?>" 
                class="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded text-sm">
-                <i class="fas fa-file-excel mr-1"></i> In thống kê Excel
+                <i class="fas fa-file-excel mr-1"></i> Giá trị sử dụng vật tư
             </a>
             <?php endif; ?>
             <button type="button"
                     onclick="window.location.href='thongke_vattu_thanh_ly.php?action=exportSoTheoDoi&amp;tu_ngay=' + encodeURIComponent(document.querySelector('[name=tungay]').value) + '&amp;den_ngay=' + encodeURIComponent(document.querySelector('[name=denngay]').value) + '&amp;phanloai_id=' + encodeURIComponent(document.querySelector('[name=phanloai_id]').value) + '&amp;bophan=' + encodeURIComponent(document.querySelector('[name=bophan]').value) + '&amp;search=' + encodeURIComponent(document.querySelector('[name=search]').value)"
                     class="bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded text-sm">
-                <i class="fas fa-file-excel mr-1"></i> Xuất Biểu mẫu 1
+                <i class="fas fa-file-excel mr-1"></i> Sử dụng vật tư hàng ngày
             </button>
             <a href="vattuthanhly.php" class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded text-sm">
                 <i class="fas fa-arrow-left mr-1"></i> Quay lại
